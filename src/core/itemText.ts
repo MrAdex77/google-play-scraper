@@ -12,7 +12,7 @@ export const MARKUP_READERS: TextReaders = { text: plainText, html: htmlText };
 
 const shape = appItemSchema.shape;
 
-export function summarySpecs(path: Path, source: SummarySource) {
+export function summarySpecs<P extends Path>(path: P, source: SummarySource) {
   const cell = { paths: [path], missing: optional() };
   return {
     summary: { ...cell, schema: shape.summary, transform: plainText },
@@ -21,7 +21,10 @@ export function summarySpecs(path: Path, source: SummarySource) {
   } satisfies SpecMap;
 }
 
-export function descriptionSpecs(paths: readonly Path[], readers: TextReaders = MARKUP_READERS) {
+export function descriptionSpecs<P extends Path>(
+  paths: P[],
+  readers: TextReaders = MARKUP_READERS,
+) {
   const cell = { paths, missing: optional() };
   return {
     description: { ...cell, schema: shape.description, transform: readers.text },
@@ -31,6 +34,6 @@ export function descriptionSpecs(paths: readonly Path[], readers: TextReaders = 
 
 export const NO_DESCRIPTION = descriptionSpecs([]);
 
-export function descriptionRowSpecs(path: Path) {
+export function descriptionRowSpecs<P extends Path>(path: P) {
   return { ...summarySpecs(path, 'description'), ...descriptionSpecs([path]) };
 }
