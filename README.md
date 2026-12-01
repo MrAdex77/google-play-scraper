@@ -418,8 +418,11 @@ Returns `SearchResult[]`, or `App[]` when `fullDetail` is `true` (see [Return ty
     currency: 'USD',
     price: 0,
     free: true,
-    summary: 'Fast and secure VPN',
-    summaryHTML: 'Fast and secure VPN',
+    summary: 'Fast and secure VPN for every network.\n\nOne tap to connect...',
+    summaryHTML: 'Fast and secure VPN for every network.<br><br>One tap to connect...',
+    summarySource: 'description',
+    description: 'Fast and secure VPN for every network.\n\nOne tap to connect...',
+    descriptionHTML: 'Fast and secure VPN for every network.<br><br>One tap to connect...',
     scoreText: '4.3',
     score: 4.3,
   },
@@ -428,7 +431,19 @@ Returns `SearchResult[]`, or `App[]` when `fullDetail` is `true` (see [Return ty
 
 First page results have no `developerId`, except the exact match entry that Google shows first for a term naming an app. Results from a continuation page carry the id of the developer link Google serves with them, and keep `developerId` undefined when that link is missing, see [Migrating from google-play-scraper](#migrating-from-google-play-scraper).
 
-The `summary` of a search result, like the `summary` of every `list`, `developer` and `similar` item, is plain text. Google fills that cell with the app description markup (often thousands of characters), and the library strips the tags, decodes the entities and turns each `<br>` into a newline. `summaryHTML` carries the same cell with its markup, for callers that render HTML (sanitize it first, as for [app](#app)).
+#### Item summary and description
+
+A `search`, `list`, `developer` or `similar` item can come from three places, and Google puts a different text in the `summary` cell of each. `summarySource` says which one you got:
+
+| Item                                                             | `summary` holds                               | `summarySource`      | `description` / `descriptionHTML`        |
+| ---------------------------------------------------------------- | --------------------------------------------- | -------------------- | ---------------------------------------- |
+| First page row (every method)                                    | the app description, often thousands of chars | `'description'`      | the same text as `summary`/`summaryHTML` |
+| Exact match entry that `search` shows first for an app name      | the short description (the 80 character line) | `'shortDescription'` | the app description, as `app()` reads it |
+| Continuation item (`search`, `developer`, `similar` past page 1) | the short description                         | `'shortDescription'` | undefined, Google serves none            |
+
+Read `description` for the long text and read `summary` only when `summarySource` is `'shortDescription'`. `summarySource` is present exactly when `summary` is. All of these fields are plain text: the library strips the tags, decodes the entities and turns each `<br>` into a newline. `summaryHTML` and `descriptionHTML` carry the same cells with their markup, for callers that render HTML (sanitize them first, as for [app](#app)).
+
+On items whose `summarySource` is `'description'`, `summary` and `summaryHTML` are deprecated: they keep the original library's behavior until the next major release, which removes them from those items (see [Deprecations](#deprecations)). An item never carries the short description of a first page row: when you need it for every app, pass `fullDetail: true` and read `App.summary`.
 
 Google Play serves a first result page of roughly 20 to 30 apps (50 for single character terms), and fewer for narrow terms. For a minority of queries it also serves a continuation token (verified October 2026: single character terms and digits, and some app names such as `minecraft` or `reddit`), and `search()` and `searchIterator()` follow it until Google ends the results, measured at no more than 250 in total. Continuation results are looser matches than the first page and carry `currency` only for paid apps. For every other term the first page is all Google serves, so a `num` above it is best-effort: the returned array may be shorter than requested, never longer, and never repeats an app.
 
@@ -727,7 +742,7 @@ Returns a [shared client](#shared-client) whose promise-returning methods share 
 | `maxAgeMs`         | `number`   | `300000` | Time to live per cache entry, in milliseconds, counted from the moment the filling request completes. A positive integer up to `2147483647`. |
 | `max`              | `number`   | `1000`   | Maximum number of cached entries. A positive integer up to `1000000`.                                                                        |
 
-`max` counts entries, not bytes. A `list`, `search`, `developer` or `similar` result keeps every item summary twice (`summary` and `summaryHTML`), and Google fills that cell with the whole description, so one entry for 100 items holds roughly 0.5 MB of text. Size `max` for the result shapes you cache.
+`max` counts entries, not bytes. A `list`, `search`, `developer` or `similar` result keeps the description of every first page row four times (`summary`, `summaryHTML`, `description` and `descriptionHTML`), so one entry for 100 items holds roughly 1 MB of text. Size `max` for the result shapes you cache.
 
 ```typescript
 import { memoized } from '@mradex77/google-play-scraper';
@@ -1195,6 +1210,14 @@ What semver cannot cover is the content behind those shapes. Google Play changes
 - When extraction can be restored, the fix ships as a patch.
 - When Google removes the underlying data permanently, the field stays in the schema as a documented degraded surface first (see [categories](#categories) for the worked example) and is only removed in the next major.
 
+### Deprecations
+
+| Deprecated                                                                    | Since | Replacement                                          | Removed in |
+| ----------------------------------------------------------------------------- | ----- | ---------------------------------------------------- | ---------- |
+| `summary` and `summaryHTML` on items whose `summarySource` is `'description'` | 1.7.0 | `description` and `descriptionHTML` on the same item | 2.0.0      |
+
+A deprecated field keeps its value and type until it is removed. TypeScript cannot flag it in your editor, so this table and the release notes are where deprecations are announced.
+
 To watch for drift in your own production use, wire up [`onDegradation`](#monitoring-drift) and treat [`SpecError`](#error-handling) as a layout-change signal rather than an application bug.
 
 ## Migrating from google-play-scraper
@@ -1203,6 +1226,7 @@ The method names, options and constants are the same, so most code keeps working
 
 - `reviews` always returns the `{ data, nextPaginationToken }` envelope, never a bare array.
 - `summary` (on `app` and on every `search`, `list`, `developer` and `similar` item) and `app().recentChanges` are plain text: `<br>` becomes `\n`, other tags are dropped and entities are decoded, as for `description`. The original returns them with the markup and entities Google serves. Do not decode or strip them a second time (a developer's `Type <Username>` is now literal text), and escape them before inserting them into HTML, for example through `textContent`. Code that used `innerHTML` should read the markup twins `summaryHTML` and `recentChangesHTML` through an HTML sanitizer instead, or render the escaped text with `white-space: pre-line`. **Security:** never pass `summary` or `recentChanges` to `innerHTML` after upgrading. Text a developer typed as `<img src=x onerror=...>` now reaches you as that literal string, which `innerHTML` would execute, while the original returned it escaped.
+- `search`, `list`, `developer` and `similar` items also carry `description`, `descriptionHTML` and `summarySource`, which the original does not have. `summary` reads the same cells as before: the description on first page rows, and the short description on the exact match entry and on continuation items. See [Item summary and description](#item-summary-and-description).
 - `dataSafety().securityPractices[].description` is plain text. The original returns the link Google appends to some practices as raw `<a href=...>` markup; here the tag is removed and its text kept, and `descriptionHTML` keeps the original markup.
 - Dates are ISO 8601 strings (review `date`, `replyDate`), and `updated` and `discountEndDate` are millisecond timestamps. The original returns `discountEndDate` as Google's display text, such as `'Sale ends in 5 days'`.
 - A missing value is `undefined`, never `null`. The original returns `null` for many of them, for example review `replyDate`, `replyText` and `version`, or `installs`, `minInstalls` and `IAPRange` on preregistration listings, so code that checks `=== null` stops matching. Only review `title`, `criterias[].rating`, `categories[].id` and `nextPaginationToken` can be `null`. Code that has to work with both libraries can test `value == null` or use `??`.
