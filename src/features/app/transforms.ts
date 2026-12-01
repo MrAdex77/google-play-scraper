@@ -1,3 +1,5 @@
+import { plainText } from '../../core/htmlText.ts';
+import type { TextReaders } from '../../core/itemText.ts';
 import { getPath } from '../../core/path.ts';
 import { sanitizeText } from '../../core/text.ts';
 import type { AppCategory } from './schema.ts';
@@ -10,6 +12,11 @@ export function descriptionHtmlLocalized(value: unknown): string | undefined {
   const resolved = typeof translated === 'string' && translated.length > 0 ? translated : original;
   return sanitizeText(resolved);
 }
+
+export const LOCALIZED_DESCRIPTION: TextReaders = {
+  text: (value) => plainText(descriptionHtmlLocalized(value)),
+  html: descriptionHtmlLocalized,
+};
 
 export function priceText(value: unknown): string {
   return typeof value === 'string' && value.length > 0 ? value : 'Free';

@@ -24,6 +24,10 @@ import type { DegradationEvent, OnDegradation } from '../../core/degradation.ts'
 import { ParseError, ValidationError } from '../../core/errors.ts';
 import { plainText } from '../../core/htmlText.ts';
 import { expectConvertedSummaries, expectHtmlSummaries } from '../../../test/helpers/plainText.ts';
+import {
+  expectDescriptionRows,
+  SHORT_DESCRIPTION_MAX_LENGTH,
+} from '../../../test/helpers/itemText.ts';
 import type { IntegrityEvent, OnIntegrityEvent } from '../../core/integrity.ts';
 
 vi.mock(import('../../core/htmlText.ts'), { spy: true });
@@ -148,6 +152,51 @@ describe('search fixture parsing', () => {
     expect(restaurant?.summary).toContain("Little Panda's Restaurant");
     const noodle = results.find((item) => item.summary?.startsWith('Panda Noodle'));
     expect(noodle?.summary).toContain('simulation game.\n\nLooking for a fun');
+  });
+
+  it('reads the panda card summary as the short description beside its description', async () => {
+    const results = await search({
+      term: 'panda',
+      num: 30,
+      requestOptions: { fetchImpl: fetchReturning(pandaHtml) },
+    });
+
+    const [card, ...rows] = results;
+    expect(card?.appId).toBe('com.pandaexpress.app');
+    expect(card?.summarySource).toBe('shortDescription');
+    expect(card?.summary).toBe(
+      'Good Fortune Awaits with Panda Rewards and the Panda Express® App.',
+    );
+    expect(card?.summary?.length).toBeLessThanOrEqual(SHORT_DESCRIPTION_MAX_LENGTH);
+    expect(card?.description?.length).toBeGreaterThan(card?.summary?.length ?? 0);
+    expect(card?.descriptionHTML).toBeDefined();
+    expectDescriptionRows(rows, 'panda rows');
+  });
+
+  it('reads every summary as the description when the card app is already a row', async () => {
+    const results = await search({
+      term: 'where am i',
+      num: 30,
+      requestOptions: { fetchImpl: fetchReturning(whereAmIHtml) },
+    });
+
+    expectDescriptionRows(results, 'where am i rows');
+  });
+
+  it('reads the biedronka card as short and the rows as descriptions', async () => {
+    const results = await search({
+      term: 'biedronka',
+      num: 30,
+      requestOptions: { fetchImpl: fetchReturning(biedronkaHtml) },
+    });
+
+    const [card, ...rows] = results;
+    expect(card?.summarySource).toBe('shortDescription');
+    expect(card?.summary).toBe(
+      'Shakeomat, oferty, gazetki promocyjne, karta Moja Biedronka, akcje lojalnościowe',
+    );
+    expect(card?.description).toContain('Moja Biedronka');
+    expectDescriptionRows(rows, 'biedronka rows');
   });
 
   it('finds the Where Am I game among the where am i results', async () => {
@@ -775,6 +824,59 @@ describe('search exact match resolution', () => {
 
     expect(results[0]?.summary).toBe('Hunt & Explore\nthe "wild"');
     expect(results[0]?.summaryHTML).toBe('Hunt &amp; Explore<br>the &quot;wild&quot;');
+  });
+
+  it('reads the exact match card description from its detail node', async () => {
+    const detail = exactMatchDetail('x');
+    detail[72] = [[null, 'Long &amp; <b>rich</b><br>story']];
+    const card = exactMatchCard('x', detail, primaryOfferNode('x'));
+    const html = searchPageWithSections([cardSection(card), sectionWithApps(['a'])]);
+
+    const results = await searchOn(html);
+
+    expect(results[0]?.summary).toBe('Summary of x');
+    expect(results[0]?.summarySource).toBe('shortDescription');
+    expect(results[0]?.description).toBe('Long & rich\nstory');
+    expect(results[0]?.descriptionHTML).toBe('Long &amp; <b>rich</b><br>story');
+  });
+
+  it('prefers the translated exact match card description, as app does', async () => {
+    const detail = exactMatchDetail('x');
+    detail[12] = [[[null, 'Translated <b>text</b>']]];
+    detail[72] = [[null, 'Original text']];
+    const card = exactMatchCard('x', detail, primaryOfferNode('x'));
+    const html = searchPageWithSections([cardSection(card), sectionWithApps(['a'])]);
+
+    const results = await searchOn(html);
+
+    expect(results[0]?.description).toBe('Translated text');
+    expect(results[0]?.descriptionHTML).toBe('Translated <b>text</b>');
+  });
+
+  it('keeps an exact match card that has no description', async () => {
+    const events: IntegrityEvent[] = [];
+    const html = searchPageWithSections([cardSection(exactMatchNode('x')), sectionWithApps(['a'])]);
+
+    const results = await searchOn(html, events);
+
+    expect(results.map((item) => item.appId)).toEqual(['x', 'a']);
+    expect(results[0]?.summarySource).toBe('shortDescription');
+    expect(results[0]?.description).toBeUndefined();
+    expect(results[0]?.descriptionHTML).toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
+  it('names no summary source on a card without a summary', async () => {
+    const detail = exactMatchDetail('x');
+    detail[73] = null;
+    const card = exactMatchCard('x', detail, primaryOfferNode('x'));
+    const html = searchPageWithSections([cardSection(card), sectionWithApps(['a'])]);
+
+    const results = await searchOn(html);
+
+    expect(results[0]?.appId).toBe('x');
+    expect(results[0]?.summary).toBeUndefined();
+    expect(results[0]?.summarySource).toBeUndefined();
   });
 
   it('prepends a card anchored in a later section', async () => {
