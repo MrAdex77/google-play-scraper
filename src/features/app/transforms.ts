@@ -6,11 +6,14 @@ import type { AppCategory } from './schema.ts';
 
 const MAX_COMMENTS = 5;
 
-export function descriptionHtmlLocalized(value: unknown): string | undefined {
+export function descriptionHtmlLocalized(value: unknown): unknown {
   const translated = getPath(value, [12, 0, 0, 1]);
   const original = getPath(value, [72, 0, 1]);
   const resolved = typeof translated === 'string' && translated.length > 0 ? translated : original;
-  return sanitizeText(resolved);
+  if (resolved === null || resolved === undefined) {
+    return undefined;
+  }
+  return typeof resolved === 'string' ? sanitizeText(resolved) : resolved;
 }
 
 export const LOCALIZED_DESCRIPTION: TextReaders = {

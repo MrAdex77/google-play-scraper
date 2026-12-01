@@ -866,6 +866,21 @@ describe('search exact match resolution', () => {
     expect(events).toEqual([]);
   });
 
+  it('drops a card whose description cell is malformed and reports it', async () => {
+    const detail = exactMatchDetail('x');
+    detail[72] = [[null, 42]];
+    const card = exactMatchCard('x', detail, primaryOfferNode('x'));
+    const html = searchPageWithSections([cardSection(card), sectionWithApps(['a'])]);
+    const events: IntegrityEvent[] = [];
+
+    const results = await searchOn(html, events);
+
+    expect(results.map((item) => item.appId)).toEqual(['a']);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.reason).toBe('optional-section-parse');
+    expect(events[0]?.error.message).toContain('description');
+  });
+
   it('names no summary source on a card without a summary', async () => {
     const detail = exactMatchDetail('x');
     detail[73] = null;
