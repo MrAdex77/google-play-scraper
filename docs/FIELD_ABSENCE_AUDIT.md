@@ -87,7 +87,7 @@
 | search       | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | search       | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
 | search       | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
-| search       | `description`               | optional                                      | recorded fixture | rows read the `summary` cell, the exact match card reads its detail node like `app()`     |
+| search       | `description`               | optional                                      | recorded fixture | rows read the `summary` cell, card reads its node like `app()`, continuation has none     |
 | search       | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | search       | `scoreText`                 | optional                                      | pinned reference | unrated results may omit score metadata                                                   |
 | search       | `score`                     | optional                                      | pinned reference | unrated results may omit score metadata                                                   |
@@ -118,7 +118,7 @@
 | developer    | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | developer    | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
 | developer    | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
-| developer    | `description`               | optional                                      | established test | rows read the `summary` cell, so it is present exactly when `summary` is                  |
+| developer    | `description`               | optional                                      | established test | first page rows read the `summary` cell, continuation items have a `summary` but none     |
 | developer    | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | developer    | `scoreText`                 | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | developer    | `score`                     | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
@@ -134,7 +134,7 @@
 | similar      | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | similar      | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
 | similar      | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
-| similar      | `description`               | optional                                      | established test | rows read the `summary` cell, so it is present exactly when `summary` is                  |
+| similar      | `description`               | optional                                      | established test | first page rows read the `summary` cell, continuation items have a `summary` but none     |
 | similar      | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | similar      | `scoreText`                 | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | similar      | `score`                     | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
