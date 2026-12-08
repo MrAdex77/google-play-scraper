@@ -13,6 +13,7 @@ import {
 import {
   expectAppItemsContract,
   expectContinuationContract,
+  expectSummarySourceOnEachPageShape,
   type ContinuationAnchor,
 } from './contracts.ts';
 import { expectFieldFilledOnEachPageShape } from './fieldPresence.ts';
@@ -138,6 +139,7 @@ liveDescribe('developer live contract', () => {
       'scoreText',
       'summary',
     ]);
+    expectSummarySourceOnEachPageShape(items, anchor, 'google developer');
     expectLinksToGoogle(items, 'google developer');
     expect(events).toEqual([]);
     expect(integrity).toEqual([]);

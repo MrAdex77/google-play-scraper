@@ -1,15 +1,25 @@
+import { plainText } from '../../core/htmlText.ts';
+import type { TextReaders } from '../../core/itemText.ts';
 import { getPath } from '../../core/path.ts';
 import { sanitizeText } from '../../core/text.ts';
 import type { AppCategory } from './schema.ts';
 
 const MAX_COMMENTS = 5;
 
-export function descriptionHtmlLocalized(value: unknown): string | undefined {
+export function descriptionHtmlLocalized(value: unknown): unknown {
   const translated = getPath(value, [12, 0, 0, 1]);
   const original = getPath(value, [72, 0, 1]);
   const resolved = typeof translated === 'string' && translated.length > 0 ? translated : original;
-  return sanitizeText(resolved);
+  if (resolved === null || resolved === undefined) {
+    return undefined;
+  }
+  return typeof resolved === 'string' ? sanitizeText(resolved) : resolved;
 }
+
+export const LOCALIZED_DESCRIPTION: TextReaders = {
+  text: (value) => plainText(descriptionHtmlLocalized(value)),
+  html: descriptionHtmlLocalized,
+};
 
 export function priceText(value: unknown): string {
   return typeof value === 'string' && value.length > 0 ? value : 'Free';

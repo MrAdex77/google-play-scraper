@@ -10,6 +10,7 @@ import type { OnDegradation } from '../../core/degradation.ts';
 import { ParseError, SpecError, ValidationError } from '../../core/errors.ts';
 import { plainText } from '../../core/htmlText.ts';
 import { expectConvertedSummaries, expectHtmlSummaries } from '../../../test/helpers/plainText.ts';
+import { expectDescriptionRows } from '../../../test/helpers/itemText.ts';
 
 vi.mock(import('../../core/htmlText.ts'), { spy: true });
 
@@ -150,6 +151,20 @@ describe('list fixture parsing', () => {
     expect(holeStars?.summary).toContain('Shine\n\nLooking for a game that\u2019s fun');
     expect(holeStars?.summary).toContain("Whether you're sorting");
     expect(holeStars?.summaryHTML).toContain('Shine<br><br>Looking for a game that\u2019s fun');
+    expect(holeStars?.description).toContain('Shine\n\nLooking for a game that\u2019s fun');
+    expect(holeStars?.descriptionHTML).toContain('Shine<br><br>Looking for a game that\u2019s fun');
+  });
+
+  it('reads every recorded item summary as the description', async () => {
+    const items = await list({
+      collection: 'TOP_FREE',
+      category: 'GAME',
+      num: 100,
+      requestOptions: { fetchImpl: fetchReturning(topFreeGame) },
+    });
+
+    expect(items).toHaveLength(100);
+    expectDescriptionRows(items, 'top free game');
   });
 });
 

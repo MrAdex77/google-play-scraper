@@ -31,7 +31,11 @@ liveDescribe('list live contract', () => {
     });
 
     expectRequestedCountContract(items.length, num, 'top free games coverage');
-    expectFieldFilledSomewhere('top free games coverage', items, ['score', 'summary']);
+    expectFieldFilledSomewhere('top free games coverage', items, [
+      'score',
+      'summary',
+      'description',
+    ]);
   });
 
   it('returns paid applications with a price above zero', async () => {

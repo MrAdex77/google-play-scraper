@@ -39,8 +39,8 @@ export type { FlagNarrowed } from './core/flagNarrowed.ts';
 export { createCountryFetch, countryFetchSettingsSchema } from './core/countryFetch.ts';
 export type { CountryFetchSettings } from './core/countryFetch.ts';
 
-export { appItemSchema } from './core/appItem.ts';
-export type { AppItem } from './core/appItem.ts';
+export { appItemSchema, summarySourceSchema } from './core/appItem.ts';
+export type { AppItem, SummarySource } from './core/appItem.ts';
 
 export { app, appOptionsSchema } from './features/app/app.ts';
 export type { AppOptions } from './features/app/app.ts';

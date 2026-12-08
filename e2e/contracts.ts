@@ -99,6 +99,23 @@ export function expectRatingConsistency(rating: RatingFields, label: string): vo
   ).toBeLessThanOrEqual(SCORE_TEXT_ROUNDING_TOLERANCE);
 }
 
+function expectItemTextContract(item: AppItem, scoped: string): void {
+  expectHtmlTwin(item.description, item.descriptionHTML, `${scoped} description`);
+  expect(
+    item.summarySource === undefined,
+    `${scoped}: summarySource must be present exactly when summary is`,
+  ).toBe(item.summary === undefined);
+  if (item.summarySource !== 'description') {
+    return;
+  }
+  expect(item.description, `${scoped}: a description summary must equal the description`).toBe(
+    item.summary,
+  );
+  expect(item.descriptionHTML, `${scoped}: a description summary markup must equal its twin`).toBe(
+    item.summaryHTML,
+  );
+}
+
 export function expectAppItemContract(item: AppItem, label: string): void {
   const scoped = `${label} ${item.appId}`;
 
@@ -112,6 +129,7 @@ export function expectAppItemContract(item: AppItem, label: string): void {
   );
 
   expectHtmlTwin(item.summary, item.summaryHTML, `${scoped} summary`);
+  expectItemTextContract(item, scoped);
   expectOfferConsistency(item, scoped);
   expectRatingConsistency(item, scoped);
 }
@@ -150,6 +168,32 @@ export function expectSizedRequestFloor(
 export interface ContinuationAnchor {
   firstPageCount: number;
   token: string | undefined;
+}
+
+function isExactMatchCardPosition(item: AppItem, index: number): boolean {
+  return index === 0 && item.developerId !== undefined;
+}
+
+export function expectSummarySourceOnEachPageShape(
+  items: readonly AppItem[],
+  anchor: ContinuationAnchor,
+  label: string,
+): void {
+  items.slice(0, anchor.firstPageCount).forEach((item, index) => {
+    if (item.summarySource === undefined || isExactMatchCardPosition(item, index)) {
+      return;
+    }
+    expect(
+      item.summarySource,
+      `${label} ${item.appId}: a first page row summary must be the description`,
+    ).toBe('description');
+  });
+  for (const item of items.slice(anchor.firstPageCount)) {
+    expect(
+      item.summarySource,
+      `${label} ${item.appId}: a continuation item summary must not be the description`,
+    ).not.toBe('description');
+  }
 }
 
 export function reviewsAnchor(page: ReviewsResult, label: string): ContinuationAnchor {

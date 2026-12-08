@@ -31,6 +31,10 @@ describe('descriptionHtmlLocalized', () => {
     expect(descriptionHtmlLocalized(detailWithDescriptions(null, null))).toBeUndefined();
     expect(descriptionHtmlLocalized(undefined)).toBeUndefined();
   });
+
+  it('hands a malformed description to the schema instead of hiding it', () => {
+    expect(descriptionHtmlLocalized(detailWithDescriptions(null, 42))).toBe(42);
+  });
 });
 
 describe('priceText', () => {
