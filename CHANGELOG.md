@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.1](https://github.com/MrAdex77/google-play-scraper/compare/v1.6.0...v1.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **availability:** report a listing not sold in a country as unavailable ([#203](https://github.com/MrAdex77/google-play-scraper/issues/203)) ([29472bd](https://github.com/MrAdex77/google-play-scraper/commit/29472bd150c8129c5dcf6fb22d302f29243ae343))
+* **e2e:** take similar continuation anchors from a maintained pool ([#198](https://github.com/MrAdex77/google-play-scraper/issues/198)) ([64da772](https://github.com/MrAdex77/google-play-scraper/commit/64da7723ebf915f116fc0156d07c0dce4cf2bb3c))
+
 ## [1.6.0](https://github.com/MrAdex77/google-play-scraper/compare/v1.5.0...v1.6.0) (2026-11-05)
 
 
