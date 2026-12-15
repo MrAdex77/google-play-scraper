@@ -16,6 +16,7 @@ import {
   orderedUnion,
 } from '../../../test/helpers/clusterDeveloperLinks.ts';
 import { expectConvertedSummaries, expectHtmlSummaries } from '../../../test/helpers/plainText.ts';
+import { expectDescriptionRows, expectShortSummaries } from '../../../test/helpers/itemText.ts';
 
 vi.mock(import('../../core/htmlText.ts'), { spy: true });
 
@@ -288,6 +289,17 @@ describe('developer fixture parsing', () => {
     const education = mojang.find((item) => item.summary?.startsWith('THIS APP IS FOR SCHOOL'));
     expect(education?.summary).toContain('USE. \n\nMinecraft Education');
   });
+
+  it('reads every first page summary of a name developer as the description', async () => {
+    const mojang = await developer({
+      devId: 'Mojang',
+      requestOptions: { fetchImpl: fetchReturning(mojangHtml) },
+    });
+
+    expectDescriptionRows(mojang, 'mojang');
+    const education = mojang.find((item) => item.appId === 'com.mojang.minecraftedu');
+    expect(education?.description).toContain('USE. \n\nMinecraft Education');
+  });
 });
 
 describe('developer pagination', () => {
@@ -375,6 +387,27 @@ describe('developer recorded continuation layouts', () => {
     expect(degradations).toEqual([]);
     expect(integrity).toEqual([]);
   });
+
+  it.each([
+    {
+      devId: GOOGLE_NUMERIC_ID,
+      bodies: [googleHtml, googleContinuation],
+      firstPageCount: NUMERIC_FIRST_PAGE,
+    },
+    {
+      devId: GOOGLE_NAME,
+      bodies: [googleNameHtml, googleNameContinuation],
+      firstPageCount: NAME_FIRST_PAGE,
+    },
+  ])(
+    'tells first page rows from continuation items by summary source for $devId',
+    async ({ devId, bodies, firstPageCount }) => {
+      const { items } = await runRecorded(devId, bodies);
+
+      expectDescriptionRows(items.slice(0, firstPageCount), `${devId} first page`);
+      expectShortSummaries(items.slice(firstPageCount), `${devId} continuation`);
+    },
+  );
 
   it('returns once each first page app the recorded continuation serves again', async () => {
     const { items } = await runRecorded(GOOGLE_NUMERIC_ID, [googleHtml, googleContinuation]);

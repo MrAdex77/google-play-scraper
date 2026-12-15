@@ -12,6 +12,7 @@ import { MALFORMED_APP_IDS } from '../../../test/helpers/appIds.ts';
 import { ParseError, ValidationError } from '../../core/errors.ts';
 import { plainText } from '../../core/htmlText.ts';
 import { expectConvertedSummaries, expectHtmlSummaries } from '../../../test/helpers/plainText.ts';
+import { expectDescriptionRows, expectShortSummaries } from '../../../test/helpers/itemText.ts';
 import { clusterDeveloperLinks } from '../../../test/helpers/clusterDeveloperLinks.ts';
 import { clusterOfferItems } from '../../../test/helpers/clusterOfferItems.ts';
 
@@ -158,6 +159,18 @@ describe('similar fixture parsing', () => {
       expect(() => similarAppSchema.parse(item)).not.toThrow();
     }
     expect(new Set(items.map((item) => item.appId)).size).toBe(items.length);
+  });
+
+  it('tells first page rows from continuation items by summary source', async () => {
+    const { fetchImpl } = sequenceFetch([detailsHtml, clusterHtml, lastContinuation]);
+
+    const items = await similar({
+      appId: SOURCE_APP_ID,
+      requestOptions: { fetchImpl },
+    });
+
+    expectDescriptionRows(items.slice(0, -LAST_CONTINUATION_APP_COUNT), 'similar first page');
+    expectShortSummaries(items.slice(-LAST_CONTINUATION_APP_COUNT), 'similar continuation');
   });
 
   it('reads the developer link of every final continuation item', async () => {

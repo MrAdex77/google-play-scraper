@@ -11,7 +11,11 @@ import {
 } from '../src/features/similar/similar.ts';
 import { PAGINATION_MAPPINGS, SIMILAR_MAX_APPS } from '../src/features/similar/specs.ts';
 import { NotFoundError, type DegradationEvent } from '../src/index.ts';
-import { expectAppItemsContract, expectContinuationContract } from './contracts.ts';
+import {
+  expectAppItemsContract,
+  expectContinuationContract,
+  expectSummarySourceOnEachPageShape,
+} from './contracts.ts';
 import { expectFieldFilledOnEachPageShape } from './fieldPresence.ts';
 import {
   expectDeveloperIdAgreesWithApp,
@@ -111,6 +115,7 @@ liveDescribe('similar live contract', () => {
       'scoreText',
       'summary',
     ]);
+    expectSummarySourceOnEachPageShape(items, { firstPageCount: apps.length, token }, label);
     await expectDeveloperIdAgreesWithApp(items.slice(apps.length), `${label} continuation`);
     expect(events).toEqual([]);
     await annotate(`${query.appId} anchored the flagship continuation`, 'notice');

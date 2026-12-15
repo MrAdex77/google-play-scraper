@@ -13,6 +13,7 @@ import {
   expectContinuationContract,
   expectRequestedCountContract,
   expectSearchListingAgreement,
+  expectSummarySourceOnEachPageShape,
 } from './contracts.ts';
 import { expectFieldFilledOnEachPageShape, expectFieldFilledSomewhere } from './fieldPresence.ts';
 import {
@@ -37,6 +38,19 @@ const EXACT_MATCH_CARD_CANDIDATES = [
   'com.duolingo',
   'com.pandaexpress.app',
 ];
+
+async function expectCardTextAgreesWithApp(card: SearchResult): Promise<void> {
+  const label = `exact match card ${card.appId}`;
+  const listing = await liveClient.app({ appId: card.appId });
+
+  expect(card.summarySource, `${label}: the card summary is the short description`).toBe(
+    'shortDescription',
+  );
+  expect(card.summary, `${label}: the card summary must equal app().summary`).toBe(listing.summary);
+  expect(card.description, `${label}: the card description must equal app().description`).toBe(
+    listing.description,
+  );
+}
 
 liveDescribe('search live contract', () => {
   it('returns unique valid apps for a broad term', async () => {
@@ -180,6 +194,7 @@ liveDescribe('search live contract', () => {
       'score',
       'scoreText',
       'summary',
+      'description',
       'currency',
     ]);
     expect(events).toEqual([]);
@@ -202,6 +217,7 @@ liveDescribe('search live contract', () => {
       const first = results[0];
       if (first?.appId === appId && first.developerId !== undefined) {
         surfaced.push(appId);
+        await expectCardTextAgreesWithApp(first);
       }
     }
 
@@ -268,6 +284,11 @@ liveDescribe('search live contract', () => {
       results,
       { firstPageCount: page.apps.length, token: page.token },
       ['score', 'scoreText', 'summary'],
+    );
+    expectSummarySourceOnEachPageShape(
+      results,
+      { firstPageCount: page.apps.length, token: page.token },
+      `${query.term} search continuation`,
     );
     await expectDeveloperIdAgreesWithApp(
       results.slice(page.apps.length),
