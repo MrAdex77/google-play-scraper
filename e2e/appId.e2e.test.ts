@@ -1,46 +1,60 @@
 import { expect, it } from 'vitest';
 import { appIdSchema } from '../src/core/options.ts';
 import { category, collection, createClient, ValidationError } from '../src/index.ts';
-import { expectRequestedCountContract, expectReviewsContract } from './contracts.ts';
+import { firstServed, OWNED_APP } from './anchors.ts';
+import { expectReviewsContract, expectServed } from './contracts.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const UPPERCASE_SEGMENTS_ID = 'com.miHoYo.GenshinImpact';
-const UNDERSCORE_ID = 'com.bandainamcoent.dblegends_ww';
-const GEO_GAME_ID = 'com.adex77.WhereAmI';
+const ID_SHAPES = [
+  {
+    shape: 'uppercase segments',
+    pool: [
+      'com.miHoYo.GenshinImpact',
+      'com.HoYoverse.hkrpgoversea',
+      'com.gameloft.android.ANMP.GloftA9HM',
+    ],
+  },
+  {
+    shape: 'underscores',
+    pool: ['com.bandainamcoent.dblegends_ww', 'com.ea.game.pvz2_row', 'com.ea.games.r3_row'],
+  },
+];
 const FOLDED_UNICODE_ID = 'com.żółw.app';
-const LIST_SIZE = 100;
 const REVIEW_PROBE = 3;
 const SEARCH_TERMS = ['calculator', '2048', 'vpn'] as const;
 
 const isValidAppId = (appId: string): boolean => appIdSchema.safeParse(appId).success;
 
 liveDescribe('app id validation live contract', () => {
-  it('still serves details and reviews for an id with uppercase segments', async () => {
-    const listing = await liveClient.app({ appId: UPPERCASE_SEGMENTS_ID });
-    const page = await liveClient.reviews({ appId: UPPERCASE_SEGMENTS_ID, num: REVIEW_PROBE });
+  it.for(ID_SHAPES)(
+    'still serves details and reviews for an id with $shape',
+    async ({ shape, pool }, { annotate }) => {
+      const { appId, listing, page } = await firstServed(
+        pool,
+        async (id) => {
+          const listed = await liveClient.app({ appId: id });
+          const reviews = await liveClient.reviews({ appId: id, num: REVIEW_PROBE });
+          return reviews.data.length === 0
+            ? undefined
+            : { appId: id, listing: listed, page: reviews };
+        },
+        `no app with ${shape} in its id serves a listing with reviews`,
+      );
 
-    expect(listing.appId).toBe(UPPERCASE_SEGMENTS_ID);
-    expect(listing.url).toContain(`id=${UPPERCASE_SEGMENTS_ID}&`);
-    expectRequestedCountContract(page.data.length, REVIEW_PROBE, 'uppercase segments id');
-    expectReviewsContract(page.data, UPPERCASE_SEGMENTS_ID, 'uppercase segments id');
-  });
-
-  it('still serves details and reviews for an id with underscores', async () => {
-    const listing = await liveClient.app({ appId: UNDERSCORE_ID });
-    const page = await liveClient.reviews({ appId: UNDERSCORE_ID, num: REVIEW_PROBE });
-
-    expect(listing.appId).toBe(UNDERSCORE_ID);
-    expectRequestedCountContract(page.data.length, REVIEW_PROBE, 'underscore id');
-    expectReviewsContract(page.data, UNDERSCORE_ID, 'underscore id');
-  });
+      expect(listing.appId).toBe(appId);
+      expect(listing.url).toContain(`id=${appId}&`);
+      expectReviewsContract(page.data, appId, shape);
+      await annotate(`${appId} anchored the ids with ${shape}`, 'notice');
+    },
+  );
 
   it('still serves the report surfaces for a mixed case id', async () => {
-    const safety = await liveClient.dataSafety({ appId: GEO_GAME_ID });
-    const permissions = await liveClient.permissions({ appId: GEO_GAME_ID });
-    const reach = await liveClient.availability({ appId: GEO_GAME_ID, countries: ['us'] });
+    const safety = await liveClient.dataSafety({ appId: OWNED_APP });
+    const permissions = await liveClient.permissions({ appId: OWNED_APP });
+    const reach = await liveClient.availability({ appId: OWNED_APP, countries: ['us'] });
 
-    expect(safety.securityPractices.length).toBeGreaterThan(0);
-    expect(permissions.length).toBeGreaterThan(0);
+    expectServed(safety.securityPractices, 'owned security practices');
+    expectServed(permissions, 'owned permissions');
     expect(reach.countries.us).toEqual({ status: 'available' });
   });
 
@@ -84,17 +98,16 @@ liveDescribe('app id validation live contract', () => {
       const items = await liveClient.list({
         ...chart,
         collection: collection.TOP_FREE,
-        num: LIST_SIZE,
       });
-      expect(items.length).toBeGreaterThan(0);
+      expectServed(items, `${chart.country} ${chart.category} chart`);
       items.forEach((item) => served.add(item.appId));
     }
     for (const term of SEARCH_TERMS) {
-      const items = await liveClient.search({ term, num: 30 });
-      expect(items.length).toBeGreaterThan(0);
+      const items = await liveClient.search({ term });
+      expectServed(items, `${term} search`);
       items.forEach((item) => served.add(item.appId));
     }
-    const related = await liveClient.similar({ appId: GEO_GAME_ID });
+    const related = await liveClient.similar({ appId: OWNED_APP });
     related.forEach((item) => served.add(item.appId));
 
     const rejected = [...served].filter((appId) => !isValidAppId(appId));

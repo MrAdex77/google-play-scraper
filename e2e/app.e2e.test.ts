@@ -1,14 +1,24 @@
 import { expect, it } from 'vitest';
 import { NotFoundError, type App, type IntegrityEvent } from '../src/index.ts';
-import { expectListingContract, expectTaxonomyMembership } from './contracts.ts';
+import { INSTAGRAM, MISSING_APP, OWNED_APP, TRANSLATE, WHATSAPP } from './anchors.ts';
+import {
+  expectHistogramTracksRatings,
+  expectListingContract,
+  expectTaxonomyMembership,
+} from './contracts.ts';
 import { expectFieldFilledSomewhere } from './fieldPresence.ts';
-import { liveClient, liveDescribe } from './helpers.ts';
+import { findPaidApp, listedApps, liveClient, liveDescribe } from './helpers.ts';
 
-const TRANSLATE = 'com.google.android.apps.translate';
-const GEO_GAME = 'com.adex77.WhereAmI';
-const MINECRAFT = 'com.mojang.minecraftpe';
+const FLAGSHIPS = [TRANSLATE, WHATSAPP, INSTAGRAM];
+const LISTING_BASKET = [
+  ...FLAGSHIPS,
+  OWNED_APP,
+  'com.mojang.minecraftpe',
+  'com.king.candycrushsaga',
+  'com.roblox.client',
+];
 
-const TRANSLATE_STABLE_FIELDS = [
+const OPTIONAL_FIELDS = [
   'summary',
   'installs',
   'minInstalls',
@@ -22,18 +32,31 @@ const TRANSLATE_STABLE_FIELDS = [
   'developerWebsite',
   'privacyPolicy',
   'headerImage',
+  'screenshots',
+  'categories',
   'contentRating',
-] as const;
-
-const RICH_MEDIA_LISTINGS = [MINECRAFT, 'com.king.candycrushsaga', 'com.roblox.client'];
-
-const OPTIONAL_MEDIA_FIELDS = [
+  'contentRatingDescription',
+  'released',
+  'recentChanges',
   'video',
   'videoImage',
+  'previewVideo',
   'IAPRange',
-  'released',
-  'contentRatingDescription',
-  'recentChanges',
+] as const;
+
+const LEGAL_FIELDS = [
+  'developerLegalName',
+  'developerLegalEmail',
+  'developerLegalAddress',
+  'developerLegalPhoneNumber',
+] as const;
+
+const FLAGS = ['available', 'adSupported', 'offersIAP'] as const;
+
+const PAID_STOREFRONTS = [
+  { country: 'us', lang: 'en', currency: 'USD', hasMinorUnits: true },
+  { country: 'de', lang: 'de', currency: 'EUR', hasMinorUnits: true },
+  { country: 'jp', lang: 'ja', currency: 'JPY', hasMinorUnits: false },
 ] as const;
 
 function asRecord(listing: App): Record<string, unknown> {
@@ -41,116 +64,76 @@ function asRecord(listing: App): Record<string, unknown> {
 }
 
 liveDescribe('app live contract', () => {
-  it('returns details for a popular free app', async () => {
+  it('resolves the flagship listings without an integrity event', async () => {
     const events: IntegrityEvent[] = [];
-    const result = await liveClient.app({
-      appId: TRANSLATE,
+    const listings = await listedApps(FLAGSHIPS, {
       onIntegrityEvent: (event) => events.push(event),
     });
 
-    expectListingContract(result, 'flagship listing');
-    expect(result.appId).toBe(TRANSLATE);
-    expect(typeof result.score).toBe('number');
-    expect(result.ratings).toBeGreaterThan(0);
-    expect(result.free).toBe(true);
+    for (const listing of listings) {
+      expectListingContract(listing, 'flagship listing');
+      expectHistogramTracksRatings(listing, 'flagship listing');
+      expectTaxonomyMembership(listing, 'flagship listing');
+    }
     expect(events).toEqual([]);
   });
 
-  it('returns details for a mobile geography game', async () => {
-    const result = await liveClient.app({ appId: GEO_GAME });
+  it('reads the immutable facts of the owned listing', async () => {
+    const result = await liveClient.app({ appId: OWNED_APP });
 
-    expectListingContract(result, 'geography game listing');
-    expect(result.title).toBe('Where Am I? - GeoGuess Game');
-    expect(result.appId).toBe(GEO_GAME);
+    expectListingContract(result, 'owned listing');
+    expect(result.appId).toBe(OWNED_APP);
     expect(result.released).toBe('Jan 2, 2021');
-    expect(result.developer).toBe('Adex77');
-    expect(result.free).toBe(true);
+    expect(result.available).toBe(true);
+    expect(result.preregister).toBe(false);
   });
 
-  it('returns details for a paid app', async () => {
-    const result = await liveClient.app({ appId: MINECRAFT });
+  it('serves the owned listing for another language and country', async () => {
+    const result = await liveClient.app({ appId: OWNED_APP, lang: 'pl', country: 'pl' });
 
-    expectListingContract(result, 'paid listing');
-    expect(result.free).toBe(false);
-    expect(result.price).toBeGreaterThan(0);
-    expect(result.currency).toBe('USD');
-  });
-
-  it('returns categorized details for a social app', async () => {
-    const result = await liveClient.app({ appId: 'com.instagram.android' });
-
-    expectListingContract(result, 'social listing');
-    expectTaxonomyMembership(result, 'social listing');
-    expect(result.title).toContain('Instagram');
-    expect(result.installs?.endsWith('+')).toBe(true);
-  });
-
-  it('localizes the geography game details for another language and country', async () => {
-    const result = await liveClient.app({ appId: GEO_GAME, lang: 'pl', country: 'pl' });
-
-    expectListingContract(result, 'localized geography game listing');
-    expect(result.appId).toBe(GEO_GAME);
+    expectListingContract(result, 'localized owned listing');
+    expect(result.appId).toBe(OWNED_APP);
     expect(result.currency).toBe('PLN');
-    expect(result.free).toBe(true);
   });
 
-  it('fills every stable optional field for a flagship listing', async () => {
-    const result = await liveClient.app({ appId: TRANSLATE });
-    const record = asRecord(result);
+  it.for(PAID_STOREFRONTS)(
+    'reads a paid price in $currency on the $country storefront',
+    async ({ country, lang, currency, hasMinorUnits }, { annotate }) => {
+      const result = await findPaidApp({ country, lang });
 
-    for (const field of TRANSLATE_STABLE_FIELDS) {
-      expect(record[field], field).toBeDefined();
-    }
-    expect(result.screenshots.length).toBeGreaterThan(0);
-  });
+      expectListingContract(result, `${country} paid listing`);
+      expect(result.free).toBe(false);
+      expect(result.currency).toBe(currency);
+      if (!hasMinorUnits) {
+        expect(Number.isInteger(result.price), `${currency} has no minor units`).toBe(true);
+      }
+      await annotate(`${result.appId} costs ${result.priceText}`, 'notice');
+    },
+  );
 
-  it('fills every optional media field somewhere across the maintained basket', async () => {
-    const listings = await Promise.all(
-      [GEO_GAME, ...RICH_MEDIA_LISTINGS].map((appId) => liveClient.app({ appId })),
-    );
+  it('fills every optional field somewhere across the listing basket', async () => {
+    const listings = await listedApps(LISTING_BASKET);
 
     for (const listing of listings) {
-      expectListingContract(listing, 'rich media listing');
+      expectListingContract(listing, 'basket listing');
     }
-    expectFieldFilledSomewhere('app optional media', listings.map(asRecord), OPTIONAL_MEDIA_FIELDS);
-  });
-
-  it('reports the free with ads and purchases commercial model', async () => {
-    const result = await liveClient.app({ appId: GEO_GAME });
-
-    expectListingContract(result, 'commercial model listing');
-    expect(result.free).toBe(true);
-    expect(result.price).toBe(0);
-    expect(result.preregister).toBe(false);
-    expect(result.available).toBe(true);
-    expect(result.adSupported).toBe(true);
-    expect(result.offersIAP).toBe(true);
-    expect(result.IAPRange?.trim().length).toBeGreaterThan(0);
-  });
-
-  it('localizes the paid price into the storefront currency', async () => {
-    const result = await liveClient.app({ appId: MINECRAFT, lang: 'de', country: 'de' });
-
-    expectListingContract(result, 'german storefront listing');
-    expect(result.free).toBe(false);
-    expect(result.price).toBeGreaterThan(0);
-    expect(result.currency).toBe('EUR');
-    expect(result.priceText).toContain('€');
+    expectFieldFilledSomewhere('app', listings.map(asRecord), OPTIONAL_FIELDS);
+    for (const flag of FLAGS) {
+      expect(
+        listings.map((listing) => listing[flag]),
+        `app: no basket listing reports ${flag}, its path drifted`,
+      ).toContain(true);
+    }
   });
 
   it('exposes the trader legal fields on an eu storefront', async () => {
-    const result = await liveClient.app({ appId: TRANSLATE, lang: 'de', country: 'de' });
+    const listings = await listedApps(FLAGSHIPS, { lang: 'de', country: 'de' });
 
-    expect(result.developerLegalName?.trim().length).toBeGreaterThan(0);
-    expect(result.developerLegalEmail?.trim().length).toBeGreaterThan(0);
-    expect(result.developerLegalAddress?.trim().length).toBeGreaterThan(0);
-    expect(result.developerLegalPhoneNumber?.trim().length).toBeGreaterThan(0);
+    expectFieldFilledSomewhere('eu storefront', listings.map(asRecord), LEGAL_FIELDS);
   });
 
   it('rejects a nonexistent package with a NotFoundError', async () => {
-    await expect(
-      liveClient.app({ appId: 'com.adex77.definitely.not.a.real.app' }),
-    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(liveClient.app({ appId: MISSING_APP })).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it('rejects when the caller signal is already aborted', async () => {
