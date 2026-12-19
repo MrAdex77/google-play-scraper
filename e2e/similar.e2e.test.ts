@@ -19,6 +19,7 @@ import {
   liveClient,
   liveDescribe,
   memoizingResolveClient,
+  US_STOREFRONT,
   type Storefront,
 } from './helpers.ts';
 import {
@@ -33,7 +34,6 @@ import {
 const TOKEN_NODE_PATH = PAGINATION_MAPPINGS.token.slice(0, -1);
 const REPAIR_HINT =
   'repair the token or price path, or re-anchor the pool in e2e/similarAnchors.ts, see "Similar continuation pool" in docs/RUNBOOK.md';
-const US_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
 const GERMAN_STOREFRONT: Storefront = { country: 'de', lang: 'de' };
 
 interface ContinuedCluster extends PageShapes<AppItem> {

@@ -4,7 +4,7 @@ import {
   type SimilarFirstPage,
   type SimilarQuery,
 } from '../src/features/similar/similar.ts';
-import type { Storefront } from './helpers.ts';
+import { US_STOREFRONT, type Storefront } from './helpers.ts';
 
 export const SIMILAR_CONTINUATION_ANCHORS = [
   'com.google.android.apps.translate',
@@ -27,8 +27,6 @@ export const SPARSE_SIMILAR_ANCHORS = [
   'com.nianticlabs.pokemongo',
 ] as const;
 
-const DEFAULT_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
-
 export interface SimilarContinuationAnchor extends SimilarFirstPage {
   query: SimilarQuery;
   token: string;
@@ -36,7 +34,7 @@ export interface SimilarContinuationAnchor extends SimilarFirstPage {
 
 export function similarQueryFor(
   appId: string,
-  storefront: Storefront = DEFAULT_STOREFRONT,
+  storefront: Storefront = US_STOREFRONT,
 ): SimilarQuery {
   return { appId, ...storefront, throttle: 1 };
 }

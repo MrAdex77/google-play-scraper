@@ -2,13 +2,13 @@ import { expect, it } from 'vitest';
 import { htmlToPlainText } from '../src/core/htmlText.ts';
 import { sanitizeText } from '../src/core/text.ts';
 import { cheerioText } from '../test/helpers/plainText.ts';
-import { TRANSLATE, unlessDelisted, WHATSAPP } from './anchors.ts';
+import { OWNED_APP, TRANSLATE, unlessDelisted, WHATSAPP } from './anchors.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
 const DESCRIPTION_BASKET = [
   { appId: TRANSLATE, lang: 'en', country: 'us', script: 'latin' },
   { appId: 'com.mojang.minecraftpe', lang: 'en', country: 'us', script: 'latin paid' },
-  { appId: 'com.adex77.WhereAmI', lang: 'pl', country: 'pl', script: 'polish localized' },
+  { appId: OWNED_APP, lang: 'pl', country: 'pl', script: 'polish localized' },
   { appId: 'jp.naver.line.android', lang: 'ja', country: 'jp', script: 'japanese' },
   { appId: 'com.kakao.talk', lang: 'ko', country: 'kr', script: 'korean' },
   { appId: WHATSAPP, lang: 'ar', country: 'sa', script: 'arabic rtl' },

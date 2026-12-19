@@ -37,6 +37,8 @@ export interface Storefront {
   lang: string;
 }
 
+export const US_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
+
 export function listedApps(
   appIds: readonly string[],
   options: Omit<AppOptions, 'appId'> = {},

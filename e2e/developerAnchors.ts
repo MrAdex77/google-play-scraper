@@ -4,7 +4,7 @@ import {
   type DeveloperFirstPage,
 } from '../src/features/developer/developer.ts';
 import { firstServed, GOOGLE_DEV_ID } from './anchors.ts';
-import type { Storefront } from './helpers.ts';
+import { US_STOREFRONT, type Storefront } from './helpers.ts';
 
 export const NUMERIC_DEVELOPER_ANCHORS = [GOOGLE_DEV_ID, '6720847872553662727'] as const;
 export const NAME_DEVELOPER_ANCHORS = [
@@ -15,8 +15,6 @@ export const NAME_DEVELOPER_ANCHORS = [
 ] as const;
 export const PAID_DEVELOPER_ANCHORS = ['8792077038568095073', 'Kairosoft'] as const;
 
-const DEFAULT_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
-
 export interface DeveloperContinuationAnchor extends DeveloperFirstPage {
   devId: string;
 }
@@ -24,7 +22,7 @@ export interface DeveloperContinuationAnchor extends DeveloperFirstPage {
 export async function findDeveloperContinuationAnchor(
   devIds: readonly string[],
   resolveClient: ResolveClient,
-  storefront: Storefront = DEFAULT_STOREFRONT,
+  storefront: Storefront = US_STOREFRONT,
 ): Promise<DeveloperContinuationAnchor> {
   return firstServed(
     devIds,

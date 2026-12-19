@@ -28,10 +28,10 @@ import {
   liveClient,
   liveDescribe,
   memoizingResolveClient,
+  US_STOREFRONT,
   type Storefront,
 } from './helpers.ts';
 
-const US_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
 const DEVELOPER_POOLS = [
   { kind: 'numeric', devIds: NUMERIC_DEVELOPER_ANCHORS },
   { kind: 'name', devIds: NAME_DEVELOPER_ANCHORS },
