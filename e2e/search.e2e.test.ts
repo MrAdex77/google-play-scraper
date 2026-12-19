@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { app } from '../src/features/app/app.ts';
 import { createSearch, narrowSearch } from '../src/features/search/search.ts';
+import { filterByPrice } from '../src/features/search/specs.ts';
 import type { DegradationEvent, IntegrityEvent, SearchResult } from '../src/index.ts';
 import { OWNED_APP } from './anchors.ts';
 import {
@@ -63,7 +64,11 @@ async function continuedSearch(storefront: SearchStorefront = {}): Promise<Conti
 
   expect(events, `${label} degraded`).toEqual([]);
   expectAppItemsContract(results, label);
-  return { anchor, label, ...splitAtFirstPage(results, anchor.page.apps, label) };
+  return {
+    anchor,
+    label,
+    ...splitAtFirstPage(results, filterByPrice(anchor.page.apps, anchor.query.price), label),
+  };
 }
 
 liveDescribe('search live contract', () => {
@@ -187,15 +192,11 @@ liveDescribe('search live contract', () => {
     await annotate(`cards served for ${surfaced.join(', ')}`, 'notice');
   });
 
-  it('follows the search continuation to its last page', async ({ annotate }) => {
+  it('follows the search continuation past its first page', async ({ annotate }) => {
     const { anchor, label, ...shapes } = await continuedSearch();
-    const { page, query } = anchor;
+    const { query } = anchor;
     const { added } = await fetchSearchContinuationPage(anchor);
 
-    expect(
-      shapes.firstPage.map((item) => item.appId),
-      'the continuation must append to the first page, never reorder it',
-    ).toEqual(page.apps.map((item) => item.appId));
     expect(shapes.continuation.map((item) => item.appId)).toEqual(expect.arrayContaining(added));
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);

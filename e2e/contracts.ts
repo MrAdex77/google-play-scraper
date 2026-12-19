@@ -128,9 +128,9 @@ export function expectAppItemsContract(items: readonly AppItem[], label: string)
 
 export function expectServed(served: readonly unknown[], label: string): void {
   expect(
-    served,
+    Array.isArray(served) && served.length > 0,
     `${label}: nothing was served, a drifted item path reads as an empty list`,
-  ).not.toEqual([]);
+  ).toBe(true);
 }
 
 export type Identified = { appId: string } | { id: string };
@@ -149,11 +149,21 @@ export function splitAtFirstPage<Item extends Identified>(
   firstPage: readonly Identified[],
   label: string,
 ): PageShapes<Item> {
-  const firstPageIds = new Set(firstPage.map(identityOf));
-  const isOnFirstPage = (item: Item): boolean => firstPageIds.has(identityOf(item));
-  const continuation = items.filter((item) => !isOnFirstPage(item));
+  const ids = items.map(identityOf);
+  const firstPageIds = [...new Set(firstPage.map(identityOf))];
+  const boundary = firstPageIds.length;
+  const continuation = items.slice(boundary);
+
+  expect(
+    ids.filter((id, index) => ids.indexOf(id) !== index),
+    `${label}: an item is served twice`,
+  ).toEqual([]);
+  expect(
+    ids.slice(0, boundary),
+    `${label}: the result must start with its whole first page, in order`,
+  ).toEqual(firstPageIds);
   expectServed(continuation, `${label} continuation`);
-  return { firstPage: items.filter(isOnFirstPage), continuation };
+  return { firstPage: items.slice(0, boundary), continuation };
 }
 
 export function expectListingAgreement(item: AppItem, listing: App, label: string): void {
@@ -259,6 +269,13 @@ export function expectReviewsContract(
 }
 
 export function expectInstallsConsistency(listing: App, label: string): void {
+  const { minInstalls = 0, maxInstalls = minInstalls } = listing;
+  expect(minInstalls, `${label}: minInstalls must not be negative`).toBeGreaterThanOrEqual(0);
+  expect(
+    maxInstalls,
+    `${label}: maxInstalls must not fall below minInstalls`,
+  ).toBeGreaterThanOrEqual(minInstalls);
+
   const formatted =
     listing.installs === undefined ? undefined : groupedDigitsValue(listing.installs);
   if (formatted === undefined || listing.minInstalls === undefined) {

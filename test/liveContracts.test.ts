@@ -17,7 +17,34 @@ describe('expectServed', () => {
   });
 });
 
+describe('expectServed on unvalidated output', () => {
+  it.each([undefined, null, {}])('rejects %j where a list belongs', (missing) => {
+    expect(() => {
+      expectServed(missing as unknown[], 'report');
+    }).toThrow('report: nothing was served');
+  });
+});
+
 describe('splitAtFirstPage', () => {
+  it.each([
+    { fault: 'interleaves the continuation', ids: ['one', 'three', 'two'] },
+    { fault: 'drops the first page', ids: ['three'] },
+  ])('fails when the result $fault', ({ ids }) => {
+    const items = ids.map((appId) => ({ appId }));
+
+    expect(() => splitAtFirstPage(items, FIRST_PAGE, 'cluster')).toThrow(
+      'cluster: the result must start with its whole first page, in order',
+    );
+  });
+
+  it('fails when an item is served twice', () => {
+    const items = [...FIRST_PAGE, { appId: 'three' }, { appId: 'three' }];
+
+    expect(() => splitAtFirstPage(items, FIRST_PAGE, 'cluster')).toThrow(
+      'cluster: an item is served twice',
+    );
+  });
+
   it('separates the continuation from the first page by app id', () => {
     const items = [...FIRST_PAGE, { appId: 'three' }];
 
