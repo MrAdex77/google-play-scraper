@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { category, type AppItem } from '../src/index.ts';
+import * as z from 'zod/mini';
+import { appItemSchema, category, type AppItem } from '../src/index.ts';
 import {
   firstServed,
   GOOGLE_DEV_ID,
@@ -44,6 +45,10 @@ async function runCliJson(args: readonly string[]): Promise<unknown> {
   const { exitCode, stdout } = await runCliProcess(args);
   expect(exitCode).toBe(0);
   return JSON.parse(stdout) as unknown;
+}
+
+function parseItems(output: unknown): AppItem[] {
+  return z.array(appItemSchema).parse(output);
 }
 
 liveDescribe('cli', () => {
@@ -118,7 +123,7 @@ liveDescribe('cli commands against live google play', () => {
       '--num',
       '5',
     ]);
-    const items = parsed as AppItem[];
+    const items = parseItems(parsed);
     expectServed(items, 'cli list');
     expectAppItemsContract(items, 'cli list');
     expect(items.map((item) => item.free)).toContain(true);
@@ -126,15 +131,14 @@ liveDescribe('cli commands against live google play', () => {
 
   it('developer lists google apps for the numeric dev id', async () => {
     const parsed = await runCliJson(['developer', GOOGLE_DEV_ID, '--num', '10']);
-    const items = parsed as AppItem[];
+    const items = parseItems(parsed);
     expectServed(items, 'cli developer');
     expectAppItemsContract(items, 'cli developer');
   });
 
   it('similar prints a JSON array', async () => {
     const parsed = await runCliJson(['similar', OWNED_APP]);
-    expect(parsed).toEqual(expect.any(Array));
-    expectAppItemsContract(parsed as AppItem[], 'cli similar');
+    expectAppItemsContract(parseItems(parsed), 'cli similar');
   });
 
   it('similar exits 1 for a missing app because it is an html surface', async () => {
