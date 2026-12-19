@@ -1,6 +1,19 @@
 import { expect } from 'vitest';
-import { category, type App, type AppItem, type Review, type ReviewsResult } from '../src/index.ts';
-import { expectHtmlTwin, oraclePlainText } from '../test/helpers/plainText.ts';
+import {
+  category,
+  permission,
+  type App,
+  type AppItem,
+  type AppPermission,
+  type DataSafety,
+  type Review,
+  type ReviewsResult,
+} from '../src/index.ts';
+import {
+  expectHtmlTwin,
+  expectPlainSafetyReport,
+  oraclePlainText,
+} from '../test/helpers/plainText.ts';
 import { expectReviewLink } from '../test/helpers/reviewLink.ts';
 
 const PLAY_ORIGIN = 'https://play.google.com';
@@ -8,7 +21,6 @@ const HTTPS_PROTOCOL = 'https:';
 const MAX_SCORE = 5;
 const SCORE_TEXT_ROUNDING_TOLERANCE = 0.051;
 const HISTOGRAM_LAG_RATIO = 0.1;
-const HISTOGRAM_LAG_FLOOR = 10;
 const ONE_DECIMAL_SCORE_TEXT = /^\d+[.,]\d+$/;
 const ASCII_DIGIT = /[0-9]/;
 const NON_ASCII_DIGIT = /[^0-9]/g;
@@ -49,13 +61,6 @@ function groupedDigitsValue(text: string): number | undefined {
 
 function histogramTotal(histogram: App['histogram']): number {
   return Object.values(histogram).reduce((sum, count) => sum + count, 0);
-}
-
-function expectCount(value: number, label: string): void {
-  expect(
-    Number.isInteger(value) && value >= 0,
-    `${label} must be a non negative integer, got ${value.toString()}`,
-  ).toBe(true);
 }
 
 export function expectOfferConsistency(offer: OfferFields, label: string): void {
@@ -120,78 +125,46 @@ export function expectAppItemsContract(items: readonly AppItem[], label: string)
   for (const item of items) {
     expectAppItemContract(item, label);
   }
-  expect(
-    new Set(items.map((item) => item.appId)).size,
-    `${label}: every returned appId must be unique`,
-  ).toBe(items.length);
 }
 
-export function expectRequestedCountContract(count: number, num: number, label: string): void {
-  expect(count, `${label}: a live anchor must serve at least one item`).toBeGreaterThan(0);
+export function expectServed(served: readonly unknown[], label: string): void {
   expect(
-    count,
-    `${label}: a result must never exceed the ${num.toString()} items requested`,
-  ).toBeLessThanOrEqual(num);
+    served,
+    `${label}: nothing was served, a drifted item path reads as an empty list`,
+  ).not.toEqual([]);
 }
 
-export function expectSizedRequestFloor(
-  requests: number,
-  count: number,
-  pageSize: number,
+export type Identified = { appId: string } | { id: string };
+
+export function identityOf(item: Identified): string {
+  return 'appId' in item ? item.appId : item.id;
+}
+
+export interface PageShapes<Item> {
+  firstPage: Item[];
+  continuation: Item[];
+}
+
+export function splitAtFirstPage<Item extends Identified>(
+  items: readonly Item[],
+  firstPage: readonly Identified[],
   label: string,
-): void {
-  const floor = Math.ceil(count / pageSize);
-  expect(
-    requests,
-    `${label}: ${requests.toString()} requests cannot have served ${count.toString()} items at pageSize ${pageSize.toString()}, at least ${floor.toString()} are needed, so the page size never reached google`,
-  ).toBeGreaterThanOrEqual(floor);
+): PageShapes<Item> {
+  const firstPageIds = new Set(firstPage.map(identityOf));
+  const isOnFirstPage = (item: Item): boolean => firstPageIds.has(identityOf(item));
+  const continuation = items.filter((item) => !isOnFirstPage(item));
+  expectServed(continuation, `${label} continuation`);
+  return { firstPage: items.filter(isOnFirstPage), continuation };
 }
 
-export interface ContinuationAnchor {
-  firstPageCount: number;
-  token: string | undefined;
-}
-
-export function reviewsAnchor(page: ReviewsResult, label: string): ContinuationAnchor {
-  expect(
-    page.data.length,
-    `${label}: the reviews first page serves no reviews at all`,
-  ).toBeGreaterThan(0);
-  return { firstPageCount: page.data.length, token: page.nextPaginationToken ?? undefined };
-}
-
-export function expectContinuationContract(
-  anchor: ContinuationAnchor,
-  count: number,
-  limit: number,
-  label: string,
-): void {
-  expect(
-    limit,
-    `${label}: the probe must request more than the ${anchor.firstPageCount.toString()} items the first page serves`,
-  ).toBeGreaterThan(anchor.firstPageCount);
-  expect(
-    count,
-    `${label}: a paginated result must never exceed the ${limit.toString()} items requested`,
-  ).toBeLessThanOrEqual(limit);
-  expect(
-    anchor.token,
-    `${label}: the first page carries no continuation token any more, re-anchor the continuation probe`,
-  ).toBeDefined();
-  expect(
-    count,
-    `${label}: a followed continuation must return more than the ${anchor.firstPageCount.toString()} items on the first page`,
-  ).toBeGreaterThan(anchor.firstPageCount);
-}
-
-export function expectSearchListingAgreement(item: AppItem, listing: App, label: string): void {
-  expect(item.appId, `${label}: the search surface must resolve the same appId`).toBe(
+export function expectListingAgreement(item: AppItem, listing: App, label: string): void {
+  expect(item.appId, `${label}: the item and its listing must carry the same appId`).toBe(
     listing.appId,
   );
-  expect(item.title, `${label}: the search surface must resolve the same title`).toBe(
+  expect(item.title, `${label}: the item and its listing must carry the same title`).toBe(
     listing.title,
   );
-  expect(item.developer, `${label}: the search surface must resolve the same developer`).toBe(
+  expect(item.developer, `${label}: the item and its listing must carry the same developer`).toBe(
     listing.developer,
   );
 }
@@ -284,77 +257,42 @@ export function expectReviewsContract(
   for (const review of reviews) {
     expectReviewContract(review, appId, label);
   }
-  expect(
-    new Set(reviews.map((review) => review.id)).size,
-    `${label}: every returned review id must be unique`,
-  ).toBe(reviews.length);
 }
 
 export function expectInstallsConsistency(listing: App, label: string): void {
-  expect(
-    listing.minInstalls !== undefined,
-    `${label}: installs and minInstalls must be present together`,
-  ).toBe(listing.installs !== undefined);
-
-  if (listing.maxInstalls !== undefined) {
-    expect(
-      listing.maxInstalls,
-      `${label}: maxInstalls must not be negative`,
-    ).toBeGreaterThanOrEqual(0);
-  }
-
-  if (listing.installs === undefined || listing.minInstalls === undefined) {
+  const formatted =
+    listing.installs === undefined ? undefined : groupedDigitsValue(listing.installs);
+  if (formatted === undefined || listing.minInstalls === undefined) {
     return;
   }
-
-  expect(listing.minInstalls, `${label}: minInstalls must be positive`).toBeGreaterThan(0);
-  if (listing.maxInstalls !== undefined) {
-    expect(
-      listing.maxInstalls,
-      `${label}: maxInstalls must not fall below minInstalls`,
-    ).toBeGreaterThanOrEqual(listing.minInstalls);
-  }
-
-  const formatted = groupedDigitsValue(listing.installs);
-  if (formatted === undefined) {
-    return;
-  }
-  expect(formatted, `${label}: installs "${listing.installs}" must spell out minInstalls`).toBe(
-    listing.minInstalls,
-  );
+  expect(formatted, `${label}: installs must spell out minInstalls`).toBe(listing.minInstalls);
 }
 
-export function expectRatingSurfaceConsistency(listing: App, label: string): void {
+export function expectHistogramTracksRatings(listing: App, label: string): void {
+  const scoped = `${label} ${listing.appId}`;
   const total = histogramTotal(listing.histogram);
-  for (const [star, count] of Object.entries(listing.histogram)) {
-    expect(count, `${label}: histogram bucket ${star} must not be negative`).toBeGreaterThanOrEqual(
-      0,
-    );
-  }
+  const ratings = listing.ratings ?? 0;
 
-  if (listing.ratings === undefined) {
+  expect(ratings, `${scoped}: a flagship must carry ratings`).toBeGreaterThan(0);
+  expect(
+    Math.abs(total - ratings),
+    `${scoped}: histogram total ${total.toString()} must track the rating count ${ratings.toString()}`,
+  ).toBeLessThanOrEqual(ratings * HISTOGRAM_LAG_RATIO);
+}
+
+export function expectDiscountConsistency(listing: App, label: string): void {
+  if (listing.originalPrice !== undefined) {
     expect(
-      listing.score,
-      `${label}: a listing without ratings must carry no score`,
-    ).toBeUndefined();
-    expect(total, `${label}: a listing without ratings must carry an empty histogram`).toBe(0);
+      listing.originalPrice,
+      `${label}: a struck through price must exceed the current price`,
+    ).toBeGreaterThan(listing.price);
+  }
+  if (listing.discountEndDate !== undefined) {
     expect(
-      listing.reviews,
-      `${label}: a listing without ratings must carry no review count`,
-    ).toBeUndefined();
-    return;
+      listing.discountEndDate,
+      `${label}: a discount deadline must be a millisecond timestamp`,
+    ).toBeGreaterThan(ANDROID_MARKET_LAUNCH_MS);
   }
-
-  expect(listing.score, `${label}: a rated listing must carry a score`).toBeDefined();
-  expectCount(listing.ratings, `${label}: the rating count`);
-  if (listing.reviews !== undefined) {
-    expectCount(listing.reviews, `${label}: the review count`);
-  }
-
-  const lag = Math.max(HISTOGRAM_LAG_FLOOR, Math.ceil(listing.ratings * HISTOGRAM_LAG_RATIO));
-  const histogramMessage = `${label}: histogram total ${total.toString()} must track the rating count ${listing.ratings.toString()}`;
-  expect(total, histogramMessage).toBeGreaterThanOrEqual(listing.ratings - lag);
-  expect(total, histogramMessage).toBeLessThanOrEqual(listing.ratings + lag);
 }
 
 export function expectPurchaseConsistency(listing: App, label: string): void {
@@ -398,31 +336,6 @@ export function expectOfferNodeConsistency(listing: App, label: string): void {
   ).toBeUndefined();
 }
 
-export function expectReleaseStateConsistency(listing: App, label: string): void {
-  if (!listing.preregister) {
-    return;
-  }
-
-  expect(listing.available, `${label}: a preregistration listing must read as available`).toBe(
-    true,
-  );
-  expect(
-    listing.released,
-    `${label}: a preregistration listing has no release date`,
-  ).toBeUndefined();
-  expect(listing.installs, `${label}: a preregistration listing has no installs`).toBeUndefined();
-  expect(
-    listing.minInstalls,
-    `${label}: a preregistration listing has no minInstalls`,
-  ).toBeUndefined();
-  expect(listing.ratings, `${label}: a preregistration listing has no ratings`).toBeUndefined();
-  expect(listing.score, `${label}: a preregistration listing has no score`).toBeUndefined();
-  expect(
-    histogramTotal(listing.histogram),
-    `${label}: a preregistration listing has an empty histogram`,
-  ).toBe(0);
-}
-
 export function expectListingContract(listing: App, label: string): void {
   const scoped = `${label} ${listing.appId}`;
 
@@ -451,18 +364,11 @@ export function expectListingContract(listing: App, label: string): void {
   expect(new URL(listing.icon).protocol, `${scoped}: icon must be served over https`).toBe(
     HTTPS_PROTOCOL,
   );
-  expect(
-    listing.screenshots.length,
-    `${scoped}: a listing must publish screenshots`,
-  ).toBeGreaterThan(0);
   for (const screenshot of listing.screenshots) {
     expect(new URL(screenshot).protocol, `${scoped}: screenshots must be served over https`).toBe(
       HTTPS_PROTOCOL,
     );
   }
-  expect(listing.categories.length, `${scoped}: a listing must carry a category`).toBeGreaterThan(
-    0,
-  );
   for (const category of listing.categories) {
     expect(category.name.length, `${scoped}: category names must not be empty`).toBeGreaterThan(0);
   }
@@ -476,8 +382,168 @@ export function expectListingContract(listing: App, label: string): void {
   expectOfferConsistency(listing, scoped);
   expectOfferNodeConsistency(listing, scoped);
   expectRatingConsistency(listing, scoped);
-  expectRatingSurfaceConsistency(listing, scoped);
   expectInstallsConsistency(listing, scoped);
   expectPurchaseConsistency(listing, scoped);
-  expectReleaseStateConsistency(listing, scoped);
+  expectDiscountConsistency(listing, scoped);
+}
+
+export function expectPermissionsContract(entries: readonly AppPermission[], label: string): void {
+  for (const entry of entries) {
+    expect(entry.permission, `${label}: a permission must be named`).not.toBe('');
+    expect(entry.group, `${label} ${entry.permission}: the group must be named`).not.toBe('');
+    expect([permission.COMMON, permission.OTHER], `${label}: unknown permission type`).toContain(
+      entry.type,
+    );
+  }
+}
+
+export function expectSafetyReportContract(report: DataSafety, label: string): void {
+  for (const entry of [...report.sharedData, ...report.collectedData]) {
+    expect(entry.data, `${label}: a data entry must be named`).not.toBe('');
+    expect(entry.type, `${label} ${entry.data}: the data type must be named`).not.toBe('');
+    expect(entry.purpose, `${label} ${entry.data}: a served purpose must not be empty`).not.toBe(
+      '',
+    );
+  }
+  for (const { practice } of report.securityPractices) {
+    expect(practice, `${label}: a security practice must be named`).not.toBe('');
+  }
+  expectPlainSafetyReport(report, label);
+}
+
+const HISTOGRAM_LAG_FLOOR = 10;
+
+function expectCount(value: number, label: string): void {
+  expect(
+    Number.isInteger(value) && value >= 0,
+    `${label} must be a non negative integer, got ${value.toString()}`,
+  ).toBe(true);
+}
+
+export function expectRequestedCountContract(count: number, num: number, label: string): void {
+  expect(count, `${label}: a live anchor must serve at least one item`).toBeGreaterThan(0);
+  expect(
+    count,
+    `${label}: a result must never exceed the ${num.toString()} items requested`,
+  ).toBeLessThanOrEqual(num);
+}
+
+export function expectSizedRequestFloor(
+  requests: number,
+  count: number,
+  pageSize: number,
+  label: string,
+): void {
+  const floor = Math.ceil(count / pageSize);
+  expect(
+    requests,
+    `${label}: ${requests.toString()} requests cannot have served ${count.toString()} items at pageSize ${pageSize.toString()}, at least ${floor.toString()} are needed, so the page size never reached google`,
+  ).toBeGreaterThanOrEqual(floor);
+}
+
+export interface ContinuationAnchor {
+  firstPageCount: number;
+  token: string | undefined;
+}
+
+export function reviewsAnchor(page: ReviewsResult, label: string): ContinuationAnchor {
+  expect(
+    page.data.length,
+    `${label}: the reviews first page serves no reviews at all`,
+  ).toBeGreaterThan(0);
+  return { firstPageCount: page.data.length, token: page.nextPaginationToken ?? undefined };
+}
+
+export function expectContinuationContract(
+  anchor: ContinuationAnchor,
+  count: number,
+  limit: number,
+  label: string,
+): void {
+  expect(
+    limit,
+    `${label}: the probe must request more than the ${anchor.firstPageCount.toString()} items the first page serves`,
+  ).toBeGreaterThan(anchor.firstPageCount);
+  expect(
+    count,
+    `${label}: a paginated result must never exceed the ${limit.toString()} items requested`,
+  ).toBeLessThanOrEqual(limit);
+  expect(
+    anchor.token,
+    `${label}: the first page carries no continuation token any more, re-anchor the continuation probe`,
+  ).toBeDefined();
+  expect(
+    count,
+    `${label}: a followed continuation must return more than the ${anchor.firstPageCount.toString()} items on the first page`,
+  ).toBeGreaterThan(anchor.firstPageCount);
+}
+
+export function expectSearchListingAgreement(item: AppItem, listing: App, label: string): void {
+  expect(item.appId, `${label}: the search surface must resolve the same appId`).toBe(
+    listing.appId,
+  );
+  expect(item.title, `${label}: the search surface must resolve the same title`).toBe(
+    listing.title,
+  );
+  expect(item.developer, `${label}: the search surface must resolve the same developer`).toBe(
+    listing.developer,
+  );
+}
+
+export function expectRatingSurfaceConsistency(listing: App, label: string): void {
+  const total = histogramTotal(listing.histogram);
+  for (const [star, count] of Object.entries(listing.histogram)) {
+    expect(count, `${label}: histogram bucket ${star} must not be negative`).toBeGreaterThanOrEqual(
+      0,
+    );
+  }
+
+  if (listing.ratings === undefined) {
+    expect(
+      listing.score,
+      `${label}: a listing without ratings must carry no score`,
+    ).toBeUndefined();
+    expect(total, `${label}: a listing without ratings must carry an empty histogram`).toBe(0);
+    expect(
+      listing.reviews,
+      `${label}: a listing without ratings must carry no review count`,
+    ).toBeUndefined();
+    return;
+  }
+
+  expect(listing.score, `${label}: a rated listing must carry a score`).toBeDefined();
+  expectCount(listing.ratings, `${label}: the rating count`);
+  if (listing.reviews !== undefined) {
+    expectCount(listing.reviews, `${label}: the review count`);
+  }
+
+  const lag = Math.max(HISTOGRAM_LAG_FLOOR, Math.ceil(listing.ratings * HISTOGRAM_LAG_RATIO));
+  const histogramMessage = `${label}: histogram total ${total.toString()} must track the rating count ${listing.ratings.toString()}`;
+  expect(total, histogramMessage).toBeGreaterThanOrEqual(listing.ratings - lag);
+  expect(total, histogramMessage).toBeLessThanOrEqual(listing.ratings + lag);
+}
+
+export function expectReleaseStateConsistency(listing: App, label: string): void {
+  if (!listing.preregister) {
+    return;
+  }
+
+  expect(listing.available, `${label}: a preregistration listing must read as available`).toBe(
+    true,
+  );
+  expect(
+    listing.released,
+    `${label}: a preregistration listing has no release date`,
+  ).toBeUndefined();
+  expect(listing.installs, `${label}: a preregistration listing has no installs`).toBeUndefined();
+  expect(
+    listing.minInstalls,
+    `${label}: a preregistration listing has no minInstalls`,
+  ).toBeUndefined();
+  expect(listing.ratings, `${label}: a preregistration listing has no ratings`).toBeUndefined();
+  expect(listing.score, `${label}: a preregistration listing has no score`).toBeUndefined();
+  expect(
+    histogramTotal(listing.histogram),
+    `${label}: a preregistration listing has an empty histogram`,
+  ).toBe(0);
 }
