@@ -133,8 +133,8 @@ keep every assertion under `e2e/` true whatever Google serves today:
    path reads as an empty list, so `expectServed` sits on unfiltered flagship
    surfaces, the owned listing and continuations whose token was just served.
    Anywhere else an empty result is a legal answer.
-3. **Never depend on one listing you do not own.** Every third party listing
-   can be delisted, so it goes into a pool. `listedAmong` and `firstServed` in
+3. **Never depend on one third party listing.** Any of them can be delisted, so it
+   goes into a pool. `listedAmong` and `firstServed` in
    `e2e/anchors.ts` skip a listing that answers `NotFoundError` and fail only
    when the whole pool is exhausted. Issue #215 came from two tests that each
    named one third party app: its publisher removed it, the scraper correctly
@@ -179,26 +179,32 @@ const unrated = data.some((review) => review.score === 0);
 await annotate(`${appId} serves ${unrated ? 'some' : 'no'} unrated legacy review`, 'notice');
 ```
 
-The owned listing `com.adex77.WhereAmI` is the one anchor that may be named
-alone. A change there is a deliberate change by the person reading the failure,
-so prefer it over a pool whenever it can carry the state.
+Two kinds of anchor may be named alone. The owned listing `com.adex77.WhereAmI`
+changes only when the person reading the failure changes it, so prefer it
+whenever it can carry the state. The flagship constants in `e2e/anchors.ts`
+(`TRANSLATE`, `WHATSAPP`, `INSTAGRAM` and the Google developer id) stand in for a
+busy app with a long review stream. Losing one of those would be news, and one
+constant moves every test that uses it. No other listing may fail a run alone.
 
 ### Counting rules
 
-Counts never detect a parse break. Every item extractor is all or nothing: a
+Counts never detect a parse break. Item extraction is all or nothing: a
 malformed item throws a `SpecError`, and every path that skips data on purpose
-reports it through `onDegradation` or `onIntegrityEvent`. A drifted path shows up
-as an error, an event, an empty result or an empty field, never as a few items
-fewer. What a count does detect is Google resizing a page, which the parser
-survives: issue #116 pinned a hundred apps on a developer page and issue #119
-pinned 200 on a top chart that served 199.
+reports it through `onDegradation` or `onIntegrityEvent`. A drifted path shows
+up as an error, an event, an empty result or an empty field, never as a few
+items fewer. The one known exception is `screenshots`, which drops a node it
+cannot read without an event; a fixed count could not tell that from a publisher
+removing a picture. What a count does detect is Google resizing a page, which
+the parser survives: issue #116 pinned a hundred apps on a developer page and
+issue #119 pinned 200 on a top chart that served 199.
 
 What a count was once used to prove is proven by identity instead:
 
 - **A continuation was followed.** `splitAtFirstPage` splits the result by the
-  ids of the first page of the same run and requires something past it.
-- **Nothing was dropped or reordered.** The ids on the first page equal the ids
-  the result starts with, and a stream equals the list read from the same pages.
+  ids of the first page of the same run, requires that page whole and in order, and
+  requires something past it.
+- **Nothing was repeated.** The same helper rejects an id that is served twice, and a
+  stream equals the list read from the same pages.
 - **A result without a token is whole.** The ids equal those of its only page.
 - **A filter reached Google.** Every review carries the requested score, a paid
   search holds an app that costs something, and a device stream shares no review with
