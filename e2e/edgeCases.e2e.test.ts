@@ -57,9 +57,7 @@ function expectOnlyAppCommentEvents(events: readonly IntegrityEvent[]): void {
 }
 
 liveDescribe('low profile listings live contract', () => {
-  it('resolves every sparse listing without ratings, reviews or neighbours', async ({
-    annotate,
-  }) => {
+  it('resolves every sparse listing whatever it has gathered so far', async ({ annotate }) => {
     const events: IntegrityEvent[] = [];
     const listings = await listedApps(SPARSE_LISTINGS, {
       onIntegrityEvent: (event) => events.push(event),

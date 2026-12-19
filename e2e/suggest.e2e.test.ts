@@ -1,23 +1,28 @@
 import { expect, it } from 'vitest';
-import { expectServed } from './contracts.ts';
+import { firstServed } from './anchors.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const COMPLETING_TERMS = [
-  { term: 'where am', lang: 'en', country: 'us' },
-  { term: 'pand', lang: 'en', country: 'us' },
-  { term: 'gra', lang: 'pl', country: 'pl' },
+const STOREFRONT_TERMS = [
+  { lang: 'en', country: 'us', terms: ['pand', 'where am', 'calc'] },
+  { lang: 'pl', country: 'pl', terms: ['gra', 'pog', 'kalk'] },
 ] as const;
 const NONSENSE_TERM = 'zzqqxxzzqqxxzz';
 
 liveDescribe('suggest live contract', () => {
-  it.for(COMPLETING_TERMS)(
-    'completes "$term" on the $country storefront',
-    async (options, { annotate }) => {
-      const results = await liveClient.suggest(options);
+  it.for(STOREFRONT_TERMS)(
+    'completes a common prefix on the $country storefront',
+    async ({ lang, country, terms }, { annotate }) => {
+      const { term, suggestions } = await firstServed(
+        terms,
+        async (prefix) => {
+          const served = await liveClient.suggest({ term: prefix, lang, country });
+          return served.length === 0 ? undefined : { term: prefix, suggestions: served };
+        },
+        `no common prefix completes on ${country}, the suggestions path drifted`,
+      );
 
-      expectServed(results, `${options.term} suggestions`);
-      expect(results).not.toContain('');
-      await annotate(`"${options.term}": ${results.join(', ')}`, 'notice');
+      expect(suggestions).not.toContain('');
+      await annotate(`"${term}": ${suggestions.join(', ')}`, 'notice');
     },
   );
 

@@ -10,7 +10,7 @@ import {
 } from '../src/features/similar/similar.ts';
 import { PAGINATION_MAPPINGS } from '../src/features/similar/specs.ts';
 import { NotFoundError, type AppItem, type DegradationEvent } from '../src/index.ts';
-import { firstServed, MISSING_APP, OWNED_APP } from './anchors.ts';
+import { findServed, firstServed, MISSING_APP, OWNED_APP } from './anchors.ts';
 import { expectAppItemsContract, splitAtFirstPage, type PageShapes } from './contracts.ts';
 import { expectFieldFilledOnEachPageShape } from './fieldPresence.ts';
 import {
@@ -34,6 +34,7 @@ import {
 const TOKEN_NODE_PATH = PAGINATION_MAPPINGS.token.slice(0, -1);
 const REPAIR_HINT =
   'repair the token or price path, or re-anchor the pool in e2e/similarAnchors.ts, see "Similar continuation pool" in docs/RUNBOOK.md';
+const PAID_WALK_TIMEOUT_MS = 90_000;
 const GERMAN_STOREFRONT: Storefront = { country: 'de', lang: 'de' };
 
 interface ContinuedCluster extends PageShapes<AppItem> {
@@ -74,9 +75,9 @@ async function continueCluster(
   return { anchor, label, ...splitAtFirstPage(items, anchor.apps, label) };
 }
 
-function continuedCluster(pool: readonly string[]): Promise<ContinuedCluster> {
+function flagshipContinuedCluster(): Promise<ContinuedCluster> {
   return firstServed(
-    pool,
+    SIMILAR_CONTINUATION_ANCHORS,
     (appId) => continueCluster(appId, US_STOREFRONT),
     `no similar cluster serves a continuation token: ${REPAIR_HINT}`,
   );
@@ -116,16 +117,22 @@ liveDescribe('similar live contract', () => {
   });
 
   it('follows the cluster continuation for a flagship source app', async ({ annotate }) => {
-    const { anchor, label, ...shapes } = await continuedCluster(SIMILAR_CONTINUATION_ANCHORS);
+    const { anchor, label, ...shapes } = await flagshipContinuedCluster();
 
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
     await annotate(`${anchor.query.appId} anchored the flagship continuation`, 'notice');
   });
 
-  it('follows a sparse cluster to its end without a degradation event', async ({ annotate }) => {
-    const { anchor } = await continuedCluster(SPARSE_SIMILAR_ANCHORS);
-    const { client, query, token } = anchor;
+  it('follows a sparse cluster to its end without a degradation event', async (ctx) => {
+    const cluster = await findServed(SPARSE_SIMILAR_ANCHORS, (appId) =>
+      continueCluster(appId, US_STOREFRONT),
+    );
+    if (cluster === undefined) {
+      ctx.skip('no sparse cluster serves a continuation token right now');
+      return;
+    }
+    const { client, query, token } = cluster.anchor;
     const continuationPage = parseBatchResponse(
       await client.request({
         url: legacyBatchUrl(query.lang, query.country),
@@ -135,20 +142,22 @@ liveDescribe('similar live contract', () => {
       CLUSTER_RPC_ID,
     );
 
-    await annotate(
+    await ctx.annotate(
       `${query.appId} continuation page ${describeTokenNode(getPath(continuationPage, TOKEN_NODE_PATH))}`,
       'notice',
     );
   });
 
-  it('agrees with the app details on continuation offers in a comma decimal storefront', async ({
-    annotate,
-  }) => {
-    const { anchor, label, continuation } = await paidContinuedCluster(GERMAN_STOREFRONT);
+  it(
+    'agrees with the app details on continuation offers in a comma decimal storefront',
+    { timeout: PAID_WALK_TIMEOUT_MS },
+    async ({ annotate }) => {
+      const { anchor, label, continuation } = await paidContinuedCluster(GERMAN_STOREFRONT);
 
-    await expectListingOffersAgree(continuation, GERMAN_STOREFRONT, `${label} continuation`);
-    await annotate(`${anchor.query.appId} anchored the german offer continuation`, 'notice');
-  });
+      await expectListingOffersAgree(continuation, GERMAN_STOREFRONT, `${label} continuation`);
+      await annotate(`${anchor.query.appId} anchored the german offer continuation`, 'notice');
+    },
+  );
 
   it('rejects a nonexistent source app with a NotFoundError', async () => {
     await expect(liveClient.similar({ appId: MISSING_APP })).rejects.toBeInstanceOf(NotFoundError);

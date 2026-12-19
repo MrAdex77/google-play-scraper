@@ -11,7 +11,7 @@ import {
   type SearchQuery,
 } from '../src/features/search/search.ts';
 import { CLUSTER_MAPPINGS } from '../src/features/search/specs.ts';
-import { firstServed } from './anchors.ts';
+import { findServed, firstServed } from './anchors.ts';
 
 export const SEARCH_CONTINUATION_ANCHORS = ['a', 'b', 'c', 'ab', 'minecraft', 'gmail'] as const;
 export const TOKENLESS_SEARCH_TERMS = ['game', 'panda', 'vpn', 'weather'] as const;
@@ -54,14 +54,12 @@ export async function findSearchContinuationAnchor(
 export async function findTokenlessSearch(
   resolveClient: ResolveClient,
 ): Promise<SearchAnchor | undefined> {
-  for (const term of TOKENLESS_SEARCH_TERMS) {
+  return findServed(TOKENLESS_SEARCH_TERMS, async (term) => {
     const query = searchQueryFor(term);
     const first = await fetchSearchFirstPage(query, resolveClient);
-    if (first.page.token === undefined && first.page.apps.length > 0) {
-      return { ...first, query };
-    }
-  }
-  return undefined;
+    const { apps, token } = first.page;
+    return token === undefined && apps.length > 0 ? { ...first, query } : undefined;
+  });
 }
 
 export async function fetchSearchContinuationPage(

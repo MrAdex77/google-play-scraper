@@ -40,16 +40,27 @@ export async function listedAmong<Served>(
   return listed;
 }
 
-export async function firstServed<Anchor, Served>(
+export async function findServed<Anchor, Served>(
   anchors: readonly Anchor[],
   probe: (anchor: Anchor) => Promise<Served | undefined>,
-  exhausted: string,
-): Promise<Served> {
+): Promise<Served | undefined> {
   for (const anchor of anchors) {
     const served = await unlessDelisted(() => probe(anchor));
     if (served !== undefined) {
       return served;
     }
+  }
+  return undefined;
+}
+
+export async function firstServed<Anchor, Served>(
+  anchors: readonly Anchor[],
+  probe: (anchor: Anchor) => Promise<Served | undefined>,
+  exhausted: string,
+): Promise<Served> {
+  const served = await findServed(anchors, probe);
+  if (served !== undefined) {
+    return served;
   }
   const tried = anchors.map((anchor) =>
     typeof anchor === 'string' ? anchor : JSON.stringify(anchor),

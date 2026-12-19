@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstServed, listedAmong, unlessDelisted } from '../e2e/anchors.ts';
+import { findServed, firstServed, listedAmong, unlessDelisted } from '../e2e/anchors.ts';
 import { NotFoundError, ParseError } from '../src/index.ts';
 
 const DELISTED = 'com.example.delisted';
@@ -50,6 +50,12 @@ describe('listedAmong', () => {
         appId === SECOND_LISTED ? Promise.reject(drift) : loadListing(appId),
       ),
     ).rejects.toBe(drift);
+  });
+});
+
+describe('findServed', () => {
+  it('reads an exhausted pool as undefined', async () => {
+    await expect(findServed([DELISTED], loadListing)).resolves.toBeUndefined();
   });
 });
 
