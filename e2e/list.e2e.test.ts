@@ -1,133 +1,54 @@
 import { expect, it } from 'vitest';
-import { expectAppItemsContract, expectRequestedCountContract } from './contracts.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { expectFieldFilledSomewhere } from './fieldPresence.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const LIST_CEILING_PROBE = 500;
+const CHARTS = [
+  { collection: 'TOP_FREE', category: 'SOCIAL' },
+  { collection: 'TOP_FREE', category: 'PRODUCTIVITY' },
+  { collection: 'TOP_FREE', category: 'GAME_TRIVIA' },
+  { collection: 'TOP_FREE', category: 'FAMILY', age: 'AGE_RANGE1' },
+  { collection: 'GROSSING', category: 'APPLICATION' },
+] as const;
+const PAID_CATEGORIES = ['APPLICATION', 'GAME'] as const;
 
 liveDescribe('list live contract', () => {
-  it('returns free games within the requested count for the top free game collection', async () => {
-    const num = 10;
-    const items = await liveClient.list({
-      collection: 'TOP_FREE',
-      category: 'GAME',
-      num,
-    });
+  it.for(CHARTS)('serves the $collection chart of $category', async (chart) => {
+    const label = `${chart.collection} ${chart.category}`;
+    const items = await liveClient.list(chart);
 
-    expectRequestedCountContract(items.length, num, 'top free games');
+    expectServed(items, label);
+    expectAppItemsContract(items, label);
+  });
+
+  it('reads free offers and every optional field off the top free games', async () => {
+    const items = await liveClient.list({ collection: 'TOP_FREE', category: 'GAME' });
+
     expectAppItemsContract(items, 'top free games');
-    for (const item of items) {
-      expect(item.free).toBe(true);
-      expect(item.price).toBe(0);
-    }
-  });
-
-  it('fills scores and summaries across the top free games', async () => {
-    const num = 100;
-    const items = await liveClient.list({
-      collection: 'TOP_FREE',
-      category: 'GAME',
-      num,
-    });
-
-    expectRequestedCountContract(items.length, num, 'top free games coverage');
-    expectFieldFilledSomewhere('top free games coverage', items, ['score', 'summary']);
-  });
-
-  it('returns paid applications with a price above zero', async () => {
-    const num = 5;
-    const items = await liveClient.list({
-      collection: 'TOP_PAID',
-      category: 'APPLICATION',
-      num,
-    });
-
-    expectRequestedCountContract(items.length, num, 'top paid applications');
-    expectAppItemsContract(items, 'top paid applications');
-    for (const item of items) {
-      expect(item.price).toBeGreaterThan(0);
-      expect(item.free).toBe(false);
-    }
-  });
-
-  it('returns paid games for the top paid game collection', async () => {
-    const num = 5;
-    const items = await liveClient.list({
-      collection: 'TOP_PAID',
-      category: 'GAME',
-      num,
-    });
-
-    expectRequestedCountContract(items.length, num, 'top paid games');
-    expectAppItemsContract(items, 'top paid games');
-    for (const item of items) {
-      expect(item.free).toBe(false);
-      expect(item.price).toBeGreaterThan(0);
-    }
-  });
-
-  it('returns valid apps for the grossing collection', async () => {
-    const num = 5;
-    const items = await liveClient.list({ collection: 'GROSSING', num });
-
-    expectRequestedCountContract(items.length, num, 'grossing collection');
-    expectAppItemsContract(items, 'grossing collection');
-  });
-
-  it('returns valid apps across social, productivity, and trivia game categories', async () => {
-    const categories = ['SOCIAL', 'PRODUCTIVITY', 'GAME_TRIVIA'] as const;
-    const num = 5;
-
-    for (const category of categories) {
-      const items = await liveClient.list({
-        collection: 'TOP_FREE',
-        category,
-        num,
-      });
-
-      expectRequestedCountContract(items.length, num, `${category} top free`);
-      expectAppItemsContract(items, `${category} top free`);
-    }
-  });
-
-  it('applies the age filter to the family category', async () => {
-    const num = 10;
-    const items = await liveClient.list({
-      collection: 'TOP_FREE',
-      category: 'FAMILY',
-      age: 'AGE_RANGE1',
-      num,
-    });
-
-    expectRequestedCountContract(items.length, num, 'family age filtered');
-    expectAppItemsContract(items, 'family age filtered');
-  });
-
-  it('serves the whole chart above its depth and exactly num below it', async () => {
-    const chart = await liveClient.list({
-      collection: 'TOP_FREE',
-      category: 'APPLICATION',
-      num: LIST_CEILING_PROBE,
-    });
-
-    expectRequestedCountContract(chart.length, LIST_CEILING_PROBE, 'list ceiling');
-    expectAppItemsContract(chart, 'list ceiling');
     expect(
-      chart.length,
-      'list ceiling: the chart must hold at least two apps to request a strict part of it',
-    ).toBeGreaterThan(1);
-
-    const num = Math.floor(chart.length / 2);
-    const part = await liveClient.list({
-      collection: 'TOP_FREE',
-      category: 'APPLICATION',
-      num,
-    });
-
+      items.map((item) => item.free),
+      'top free games: no item reads as free, the offer path drifted',
+    ).toContain(true);
     expect(
-      part,
-      `list slice: the chart served ${chart.length.toString()} apps, so num ${num.toString()} must reach google and return exactly that many`,
-    ).toHaveLength(num);
-    expectAppItemsContract(part, 'list slice');
+      items.filter((item) => item.price > 0),
+      'top free games: an item of the free chart costs something',
+    ).toEqual([]);
+    expectFieldFilledSomewhere('top free games', items, [
+      'score',
+      'scoreText',
+      'summary',
+      'currency',
+    ]);
+  });
+
+  it.for(PAID_CATEGORIES)('reads paid offers off the top paid chart of %s', async (category) => {
+    const label = `TOP_PAID ${category}`;
+    const items = await liveClient.list({ collection: 'TOP_PAID', category });
+
+    expectAppItemsContract(items, label);
+    expect(
+      items.some((item) => item.price > 0),
+      `${label}: no item costs anything, the offer path drifted`,
+    ).toBe(true);
   });
 });

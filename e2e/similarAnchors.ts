@@ -1,11 +1,10 @@
-import { NotFoundError } from '../src/core/errors.ts';
 import type { ResolveClient } from '../src/core/http.ts';
 import {
   fetchSimilarFirstPage,
   type SimilarFirstPage,
   type SimilarQuery,
 } from '../src/features/similar/similar.ts';
-import type { Storefront } from './helpers.ts';
+import { US_STOREFRONT, type Storefront } from './helpers.ts';
 
 export const SIMILAR_CONTINUATION_ANCHORS = [
   'com.google.android.apps.translate',
@@ -28,8 +27,6 @@ export const SPARSE_SIMILAR_ANCHORS = [
   'com.nianticlabs.pokemongo',
 ] as const;
 
-const DEFAULT_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
-
 export interface SimilarContinuationAnchor extends SimilarFirstPage {
   query: SimilarQuery;
   token: string;
@@ -37,38 +34,17 @@ export interface SimilarContinuationAnchor extends SimilarFirstPage {
 
 export function similarQueryFor(
   appId: string,
-  storefront: Storefront = DEFAULT_STOREFRONT,
+  storefront: Storefront = US_STOREFRONT,
 ): SimilarQuery {
   return { appId, ...storefront, throttle: 1 };
 }
 
-export async function fetchListedSimilarFirstPage(
-  query: SimilarQuery,
+export async function probeSimilarContinuation(
+  appId: string,
   resolveClient: ResolveClient,
-): Promise<SimilarFirstPage | undefined> {
-  try {
-    return await fetchSimilarFirstPage(query, resolveClient);
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
-export async function findSimilarContinuationAnchor(
-  appIds: readonly string[],
-  resolveClient: ResolveClient,
-  storefront: Storefront = DEFAULT_STOREFRONT,
-): Promise<SimilarContinuationAnchor> {
-  for (const appId of appIds) {
-    const query = similarQueryFor(appId, storefront);
-    const first = await fetchListedSimilarFirstPage(query, resolveClient);
-    if (first?.token !== undefined) {
-      return { ...first, query, token: first.token };
-    }
-  }
-  throw new Error(
-    `no similar anchor among ${appIds.join(', ')} serves a first page with a continuation token for ${JSON.stringify(storefront)}: re-anchor that pool in e2e/similarAnchors.ts or repair the token path, see "Similar continuation pool" in docs/RUNBOOK.md`,
-  );
+  storefront: Storefront,
+): Promise<SimilarContinuationAnchor | undefined> {
+  const query = similarQueryFor(appId, storefront);
+  const first = await fetchSimilarFirstPage(query, resolveClient);
+  return first.token === undefined ? undefined : { ...first, query, token: first.token };
 }

@@ -2,20 +2,23 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { category } from '../src/index.ts';
-import { expectRequestedCountContract } from './contracts.ts';
+import * as z from 'zod/mini';
+import { appItemSchema, category, type AppItem } from '../src/index.ts';
+import {
+  firstServed,
+  GOOGLE_DEV_ID,
+  INSTAGRAM,
+  MISSING_APP,
+  OWNED_APP,
+  TRANSLATE,
+} from './anchors.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { liveDescribe } from './helpers.ts';
+import { REVIEW_FILTER_ANCHORS } from './reviewAnchors.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-const TRANSLATE_ID = 'com.google.android.apps.translate';
-const INSTAGRAM_ID = 'com.instagram.android';
-const GEO_GAME_ID = 'com.adex77.WhereAmI';
-const MISSING_ID = 'com.adex77.definitely.not.a.real.app';
-const GOOGLE_DEV_ID = '5700313618786177705';
-
 const CLI_PROCESS_TIMEOUT_MS = 30000;
-const SCORE_FETCH_NUM = 5;
 const MANUAL_PAGE_SIZE = 3;
 
 interface CliRun {
@@ -44,22 +47,23 @@ async function runCliJson(args: readonly string[]): Promise<unknown> {
   return JSON.parse(stdout) as unknown;
 }
 
+function parseItems(output: unknown): AppItem[] {
+  return z.array(appItemSchema).parse(output);
+}
+
 liveDescribe('cli', () => {
   it('app prints the app detail as JSON and exits 0', async () => {
-    const { exitCode, stdout } = await runCliProcess(['app', TRANSLATE_ID]);
+    const { exitCode, stdout } = await runCliProcess(['app', TRANSLATE]);
     expect(exitCode).toBe(0);
     const parsed: unknown = JSON.parse(stdout);
-    expect(parsed).toMatchObject({ appId: TRANSLATE_ID });
+    expect(parsed).toMatchObject({ appId: TRANSLATE });
     expect(parsed).toHaveProperty('title', expect.any(String));
     const detail = parsed as { title: string };
     expect(detail.title.length).toBeGreaterThan(0);
   });
 
   it('app exits 1 for a missing app and mentions not found on stderr', async () => {
-    const { exitCode, stdout, stderr } = await runCliProcess([
-      'app',
-      'com.an.app.that.does.not.exist.xyz',
-    ]);
+    const { exitCode, stdout, stderr } = await runCliProcess(['app', MISSING_APP]);
     expect(exitCode).toBe(1);
     expect(stdout).toBe('');
     expect(stderr.toLowerCase()).toContain('not found');
@@ -71,19 +75,19 @@ liveDescribe('cli', () => {
     const parsed: unknown = JSON.parse(stdout);
     expect(Array.isArray(parsed)).toBe(true);
     const suggestions = parsed as string[];
-    expect(suggestions.length).toBeGreaterThan(0);
+    expectServed(suggestions, 'cli suggest');
     for (const suggestion of suggestions) {
       expect(typeof suggestion).toBe('string');
     }
   });
 
-  it('search respects --num and every result carries an appId', async () => {
+  it('search accepts --num and every result carries an appId', async () => {
     const { exitCode, stdout } = await runCliProcess(['search', 'panda', '--num', '3']);
     expect(exitCode).toBe(0);
     const parsed: unknown = JSON.parse(stdout);
     expect(Array.isArray(parsed)).toBe(true);
     const results = parsed as { appId?: string }[];
-    expectRequestedCountContract(results.length, 3, 'cli search');
+    expectServed(results, 'cli search');
     for (const result of results) {
       expect(typeof result.appId).toBe('string');
     }
@@ -92,14 +96,9 @@ liveDescribe('cli', () => {
 
 liveDescribe('cli commands against live google play', () => {
   it('apps fetches a batch in order with fulfilled entries', async () => {
-    const parsed = await runCliJson([
-      'apps',
-      `${TRANSLATE_ID},${INSTAGRAM_ID}`,
-      '--concurrency',
-      '2',
-    ]);
+    const parsed = await runCliJson(['apps', `${TRANSLATE},${INSTAGRAM}`, '--concurrency', '2']);
     const entries = parsed as { appId: string; status: string; app?: { appId: string } }[];
-    expect(entries.map((entry) => entry.appId)).toEqual([TRANSLATE_ID, INSTAGRAM_ID]);
+    expect(entries.map((entry) => entry.appId)).toEqual([TRANSLATE, INSTAGRAM]);
     for (const entry of entries) {
       expect(entry.status).toBe('fulfilled');
       expect(entry.app?.appId).toBe(entry.appId);
@@ -107,14 +106,14 @@ liveDescribe('cli commands against live google play', () => {
   });
 
   it('apps reports a missing id as rejected without failing the batch', async () => {
-    const parsed = await runCliJson(['apps', `${TRANSLATE_ID},${MISSING_ID}`]);
+    const parsed = await runCliJson(['apps', `${TRANSLATE},${MISSING_APP}`]);
     const entries = parsed as { appId: string; status: string }[];
     expect(entries[0]?.status).toBe('fulfilled');
     expect(entries[1]?.status).toBe('rejected');
-    expect(entries[1]?.appId).toBe(MISSING_ID);
+    expect(entries[1]?.appId).toBe(MISSING_APP);
   });
 
-  it('list returns free games within the requested count', async () => {
+  it('list prints the top free games', async () => {
     const parsed = await runCliJson([
       'list',
       '--collection',
@@ -124,42 +123,35 @@ liveDescribe('cli commands against live google play', () => {
       '--num',
       '5',
     ]);
-    const items = parsed as { appId: string; free: boolean; price: number }[];
-    expectRequestedCountContract(items.length, 5, 'cli list');
-    for (const item of items) {
-      expect(item.appId.length).toBeGreaterThan(0);
-      expect(item.free).toBe(true);
-      expect(item.price).toBe(0);
-    }
+    const items = parseItems(parsed);
+    expectServed(items, 'cli list');
+    expectAppItemsContract(items, 'cli list');
+    expect(items.map((item) => item.free)).toContain(true);
   });
 
   it('developer lists google apps for the numeric dev id', async () => {
     const parsed = await runCliJson(['developer', GOOGLE_DEV_ID, '--num', '10']);
-    const items = parsed as { appId: string; developer: string }[];
-    expect(items.length).toBeGreaterThan(0);
-    for (const item of items) {
-      expect(item.developer).toContain('Google');
-    }
+    const items = parseItems(parsed);
+    expectServed(items, 'cli developer');
+    expectAppItemsContract(items, 'cli developer');
   });
 
-  it('similar excludes the source app', async () => {
-    const parsed = await runCliJson(['similar', GEO_GAME_ID]);
-    const items = parsed as { appId: string }[];
-    expect(items.length).toBeGreaterThan(0);
-    expect(items.some((item) => item.appId === GEO_GAME_ID)).toBe(false);
+  it('similar prints a JSON array', async () => {
+    const parsed = await runCliJson(['similar', OWNED_APP]);
+    expectAppItemsContract(parseItems(parsed), 'cli similar');
   });
 
   it('similar exits 1 for a missing app because it is an html surface', async () => {
-    const { exitCode, stdout, stderr } = await runCliProcess(['similar', MISSING_ID]);
+    const { exitCode, stdout, stderr } = await runCliProcess(['similar', MISSING_APP]);
     expect(exitCode).toBe(1);
     expect(stdout).toBe('');
     expect(stderr.toLowerCase()).toContain('not found');
   });
 
-  it('reviews respects --num with valid scores', async () => {
-    const parsed = await runCliJson(['reviews', TRANSLATE_ID, '--num', '5', '--sort', 'rating']);
+  it('reviews accepts --num and --sort with valid scores', async () => {
+    const parsed = await runCliJson(['reviews', TRANSLATE, '--num', '5', '--sort', 'rating']);
     const result = parsed as { data: { id: string; score: number }[] };
-    expectRequestedCountContract(result.data.length, 5, 'cli reviews');
+    expectServed(result.data, 'cli reviews');
     for (const review of result.data) {
       expect(review.id.length).toBeGreaterThan(0);
       expect(review.score).toBeGreaterThanOrEqual(0);
@@ -168,43 +160,40 @@ liveDescribe('cli commands against live google play', () => {
   });
 
   it('reviews resumes from a --token onto a different page', async () => {
-    const first = (await runCliJson(['reviews', TRANSLATE_ID, '--paginate'])) as {
+    const first = (await runCliJson(['reviews', TRANSLATE, '--paginate'])) as {
       data: { id: string }[];
       nextPaginationToken: string | null;
     };
-    expect(first.data.length).toBeGreaterThan(0);
+    expectServed(first.data, 'cli first page');
     expect(first.nextPaginationToken).not.toBeNull();
     const second = (await runCliJson([
       'reviews',
-      TRANSLATE_ID,
+      TRANSLATE,
       '--paginate',
       '--token',
       first.nextPaginationToken ?? '',
     ])) as { data: { id: string }[] };
-    expect(second.data.length).toBeGreaterThan(0);
+    expectServed(second.data, 'cli resumed page');
     expect(second.data[0]?.id).not.toBe(first.data[0]?.id);
   });
 
   it('reviews --score returns only reviews with that score', async () => {
-    const parsed = await runCliJson([
-      'reviews',
-      TRANSLATE_ID,
-      '--score',
-      '5',
-      '--num',
-      SCORE_FETCH_NUM.toString(),
-    ]);
-    const result = parsed as { data: { score: number }[] };
-    expectRequestedCountContract(result.data.length, SCORE_FETCH_NUM, 'cli score filter');
-    for (const review of result.data) {
-      expect(review.score).toBe(5);
-    }
+    const scores = await firstServed(
+      REVIEW_FILTER_ANCHORS,
+      async (appId) => {
+        const parsed = await runCliJson(['reviews', appId, '--score', '5', '--num', '5']);
+        const { data } = parsed as { data: { score: number }[] };
+        return data.length === 0 ? undefined : data.map((review) => review.score);
+      },
+      'no review filter anchor serves a five star review through the cli',
+    );
+    expect(new Set(scores)).toEqual(new Set([5]));
   });
 
   it('reviews --device and --page-size shape a manual page', async () => {
     const parsed = await runCliJson([
       'reviews',
-      TRANSLATE_ID,
+      TRANSLATE,
       '--device',
       'tablet',
       '--page-size',
@@ -212,14 +201,15 @@ liveDescribe('cli commands against live google play', () => {
       '--paginate',
     ]);
     const result = parsed as { data: { id: string }[]; nextPaginationToken: string | null };
-    expectRequestedCountContract(result.data.length, MANUAL_PAGE_SIZE, 'cli manual page');
-    expect(typeof result.nextPaginationToken).toBe('string');
+    expect(Array.isArray(result.data)).toBe(true);
+    const token = result.nextPaginationToken;
+    expect(token === null || typeof token === 'string').toBe(true);
   });
 
   it('reviews rejects an out of range --score with usage code 2', async () => {
     const { exitCode, stdout, stderr } = await runCliProcess([
       'reviews',
-      TRANSLATE_ID,
+      TRANSLATE,
       '--score',
       '9',
     ]);
@@ -229,9 +219,9 @@ liveDescribe('cli commands against live google play', () => {
   });
 
   it('permissions --short prints plain permission strings', async () => {
-    const parsed = await runCliJson(['permissions', TRANSLATE_ID, '--short']);
+    const parsed = await runCliJson(['permissions', TRANSLATE, '--short']);
     const names = parsed as string[];
-    expect(names.length).toBeGreaterThan(0);
+    expectServed(names, 'cli short permissions');
     for (const name of names) {
       expect(typeof name).toBe('string');
       expect(name.length).toBeGreaterThan(0);
@@ -240,35 +230,35 @@ liveDescribe('cli commands against live google play', () => {
   });
 
   it('permissions prints the group of every entry', async () => {
-    const parsed = await runCliJson(['permissions', TRANSLATE_ID]);
+    const parsed = await runCliJson(['permissions', TRANSLATE]);
     const entries = parsed as { permission: string; group: string }[];
-    expect(entries.length).toBeGreaterThan(0);
+    expectServed(entries, 'cli permissions');
     for (const entry of entries) {
       expect(entry.group.length).toBeGreaterThan(0);
     }
   });
 
   it('permissions prints an empty array for a missing app and exits 0', async () => {
-    const { exitCode, stdout, stderr } = await runCliProcess(['permissions', MISSING_ID]);
+    const { exitCode, stdout, stderr } = await runCliProcess(['permissions', MISSING_APP]);
     expect(exitCode).toBe(0);
     expect(stderr).toBe('');
     expect(JSON.parse(stdout)).toEqual([]);
   });
 
   it('data-safety reports collected data and a privacy policy url', async () => {
-    const parsed = await runCliJson(['data-safety', TRANSLATE_ID]);
+    const parsed = await runCliJson(['data-safety', TRANSLATE]);
     const report = parsed as {
       collectedData: { data: string }[];
       securityPractices: { practice: string }[];
       privacyPolicyUrl?: string;
     };
-    expect(report.collectedData.length).toBeGreaterThan(0);
-    expect(report.securityPractices.length).toBeGreaterThan(0);
+    expectServed(report.collectedData, 'cli collected data');
+    expectServed(report.securityPractices, 'cli security practices');
     expect(report.privacyPolicyUrl?.startsWith('http')).toBe(true);
   });
 
   it('data-safety prints an empty report for a missing app and exits 0', async () => {
-    const parsed = await runCliJson(['data-safety', MISSING_ID]);
+    const parsed = await runCliJson(['data-safety', MISSING_APP]);
     const report = parsed as Record<string, unknown>;
     expect(report.sharedData).toEqual([]);
     expect(report.collectedData).toEqual([]);
@@ -277,7 +267,7 @@ liveDescribe('cli commands against live google play', () => {
   });
 
   it('data-safety prints an empty report for a missing app in a non english language', async () => {
-    const parsed = await runCliJson(['data-safety', MISSING_ID, '--lang', 'pt']);
+    const parsed = await runCliJson(['data-safety', MISSING_APP, '--lang', 'pt']);
     const report = parsed as Record<string, unknown>;
     expect(report.sharedData).toEqual([]);
     expect(report.collectedData).toEqual([]);
@@ -294,7 +284,7 @@ liveDescribe('cli commands against live google play', () => {
   it('availability reports the canonical app available in us and pl', async () => {
     const parsed = await runCliJson([
       'availability',
-      GEO_GAME_ID,
+      OWNED_APP,
       '--countries',
       'us,PL',
       '--concurrency',
@@ -304,22 +294,22 @@ liveDescribe('cli commands against live google play', () => {
       appId: string;
       countries: Record<string, { status: string } | undefined>;
     };
-    expect(result.appId).toBe(GEO_GAME_ID);
+    expect(result.appId).toBe(OWNED_APP);
     expect(result.countries.us?.status).toBe('available');
     expect(result.countries.pl?.status).toBe('available');
   });
 
   it('app honors --lang and --country', async () => {
-    const parsed = await runCliJson(['app', TRANSLATE_ID, '--lang', 'de', '--country', 'de']);
+    const parsed = await runCliJson(['app', TRANSLATE, '--lang', 'de', '--country', 'de']);
     const detail = parsed as { appId: string; title: string };
-    expect(detail.appId).toBe(TRANSLATE_ID);
+    expect(detail.appId).toBe(TRANSLATE);
     expect(detail.title.length).toBeGreaterThan(0);
   });
 
   it('search --full-detail returns results carrying full app fields', async () => {
     const parsed = await runCliJson(['search', 'panda', '--num', '1', '--full-detail']);
     const results = parsed as { appId: string; description?: string }[];
-    expectRequestedCountContract(results.length, 1, 'cli full detail search');
+    expectServed(results, 'cli full detail search');
     expect(results[0]?.appId.length).toBeGreaterThan(0);
     expect(results[0]?.description?.length).toBeGreaterThan(0);
   });

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createCountryFetch } from '../src/index.ts';
-import { expectAppItemsContract } from './contracts.ts';
+import { TRANSLATE } from './anchors.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
 const trackedFetch = (calls: string[], label: string): typeof fetch => {
@@ -18,7 +19,7 @@ liveDescribe('createCountryFetch live contract', () => {
       fallback: trackedFetch(calls, 'fallback'),
     });
 
-    const appId = 'com.google.android.apps.translate';
+    const appId = TRANSLATE;
     const result = await liveClient.app({ appId, country: 'us', requestOptions: { fetchImpl } });
 
     expect(result.appId).toBe(appId);
@@ -40,9 +41,8 @@ liveDescribe('createCountryFetch live contract', () => {
       requestOptions: { fetchImpl },
     });
 
-    expect(results.length).toBeGreaterThan(0);
+    expectServed(results, 'fallback routed search');
     expectAppItemsContract(results, 'fallback routed search');
-    expect(calls.length).toBeGreaterThan(0);
     expect(new Set(calls)).toEqual(new Set(['fallback']));
   });
 });

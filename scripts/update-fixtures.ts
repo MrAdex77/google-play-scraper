@@ -27,11 +27,9 @@ import { dataSafetyUrl } from '../src/features/datasafety/specs.ts';
 import { getPath } from '../src/core/path.ts';
 import { buildClusterBody, CLUSTER_PAGE_SIZE, CLUSTER_RPC_ID } from '../src/core/pagination.ts';
 import { parseScriptData } from '../src/core/scriptData.ts';
-import {
-  fetchListedSimilarFirstPage,
-  similarQueryFor,
-  SPARSE_SIMILAR_ANCHORS,
-} from '../e2e/similarAnchors.ts';
+import { fetchSimilarFirstPage } from '../src/features/similar/similar.ts';
+import { unlessDelisted } from '../e2e/anchors.ts';
+import { similarQueryFor, SPARSE_SIMILAR_ANCHORS } from '../e2e/similarAnchors.ts';
 
 interface Recorder {
   name: string;
@@ -243,7 +241,7 @@ async function finalSimilarContinuationPage(
   appId: string,
 ): Promise<string | undefined> {
   const query = similarQueryFor(appId);
-  let token = (await fetchListedSimilarFirstPage(query, () => client))?.token;
+  let token = (await unlessDelisted(() => fetchSimilarFirstPage(query, () => client)))?.token;
   for (
     let request = 0;
     request < SIMILAR_CONTINUATION_REQUEST_LIMIT && token !== undefined;

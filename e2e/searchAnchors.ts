@@ -1,6 +1,6 @@
 import { legacyBatchUrl, parseBatchResponse } from '../src/core/batchexecute.ts';
 import { clusterItemSpecs } from '../src/core/clusterItem.ts';
-import { clientFromOptions, type ResolveClient } from '../src/core/http.ts';
+import type { ResolveClient } from '../src/core/http.ts';
 import { buildClusterBody, CLUSTER_PAGE_SIZE, CLUSTER_RPC_ID } from '../src/core/pagination.ts';
 import { getPath } from '../src/core/path.ts';
 import { extract } from '../src/core/spec.ts';
@@ -11,13 +11,18 @@ import {
   type SearchQuery,
 } from '../src/features/search/search.ts';
 import { CLUSTER_MAPPINGS } from '../src/features/search/specs.ts';
+import { findServed, firstServed } from './anchors.ts';
 
 export const SEARCH_CONTINUATION_ANCHORS = ['a', 'b', 'c', 'ab', 'minecraft', 'gmail'] as const;
+export const TOKENLESS_SEARCH_TERMS = ['game', 'panda', 'vpn', 'weather'] as const;
 
 export type SearchStorefront = Partial<Pick<SearchQuery, 'lang' | 'country' | 'price'>>;
 
-export interface SearchContinuationAnchor extends SearchFirstPage {
+export interface SearchAnchor extends SearchFirstPage {
   query: SearchQuery;
+}
+
+export interface SearchContinuationAnchor extends SearchAnchor {
   token: string;
 }
 
@@ -30,29 +35,31 @@ export function searchQueryFor(term: string, storefront: SearchStorefront = {}):
   return { term, lang: 'en', country: 'us', price: 'all', throttle: 1, ...storefront };
 }
 
-export async function* surfacedSearchAnchors(
-  resolveClient: ResolveClient = clientFromOptions,
-  storefront: SearchStorefront = {},
-): AsyncGenerator<SearchContinuationAnchor, void, undefined> {
-  for (const term of SEARCH_CONTINUATION_ANCHORS) {
-    const query = searchQueryFor(term, storefront);
-    const first = await fetchSearchFirstPage(query, resolveClient);
-    if (first.page.token !== undefined) {
-      yield { ...first, query, token: first.page.token };
-    }
-  }
-}
-
 export async function findSearchContinuationAnchor(
-  resolveClient: ResolveClient = clientFromOptions,
+  resolveClient: ResolveClient,
   storefront: SearchStorefront = {},
 ): Promise<SearchContinuationAnchor> {
-  for await (const anchor of surfacedSearchAnchors(resolveClient, storefront)) {
-    return anchor;
-  }
-  throw new Error(
-    `no search continuation anchor serves a token for ${JSON.stringify(storefront)}: re-anchor SEARCH_CONTINUATION_ANCHORS in e2e/searchAnchors.ts`,
+  return firstServed(
+    SEARCH_CONTINUATION_ANCHORS,
+    async (term) => {
+      const query = searchQueryFor(term, storefront);
+      const first = await fetchSearchFirstPage(query, resolveClient);
+      const { token } = first.page;
+      return token === undefined ? undefined : { ...first, query, token };
+    },
+    `no search serves a continuation token for ${JSON.stringify(storefront)}: google withdrew search pagination or the token path drifted, see "Serving regime tripwires" in docs/RUNBOOK.md`,
   );
+}
+
+export async function findTokenlessSearch(
+  resolveClient: ResolveClient,
+): Promise<SearchAnchor | undefined> {
+  return findServed(TOKENLESS_SEARCH_TERMS, async (term) => {
+    const query = searchQueryFor(term);
+    const first = await fetchSearchFirstPage(query, resolveClient);
+    const { apps, token } = first.page;
+    return token === undefined && apps.length > 0 ? { ...first, query } : undefined;
+  });
 }
 
 export async function fetchSearchContinuationPage(

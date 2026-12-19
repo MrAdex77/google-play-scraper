@@ -1,11 +1,9 @@
 import { expect, it } from 'vitest';
 import { NotFoundError } from '../src/index.ts';
+import { INSTAGRAM, MISSING_APP, OWNED_APP, TRANSLATE } from './anchors.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const TRANSLATE_ID = 'com.google.android.apps.translate';
-const INSTAGRAM_ID = 'com.instagram.android';
-const GEO_GAME_ID = 'com.adex77.WhereAmI';
-const STABLE_IDS = [TRANSLATE_ID, INSTAGRAM_ID, GEO_GAME_ID];
+const STABLE_IDS = [TRANSLATE, INSTAGRAM, OWNED_APP];
 
 liveDescribe('apps live contract', () => {
   it('fetches a batch of stable ids in order', async () => {
@@ -22,7 +20,7 @@ liveDescribe('apps live contract', () => {
   });
 
   it('rejects every entry in order when no id exists', async () => {
-    const missingIds = ['com.adex77.definitely.not.a.real.app', 'com.adex77.also.not.real'];
+    const missingIds = [MISSING_APP, 'com.adex77.also.not.real'];
     const result = await liveClient.apps({ appIds: missingIds, concurrency: 2 });
 
     expect(result.map((entry) => entry.appId)).toEqual(missingIds);
@@ -35,9 +33,8 @@ liveDescribe('apps live contract', () => {
   });
 
   it('rejects only the missing id while the rest fulfill', async () => {
-    const missingId = 'com.adex77.definitely.not.a.real.app';
     const result = await liveClient.apps({
-      appIds: [TRANSLATE_ID, missingId, GEO_GAME_ID],
+      appIds: [TRANSLATE, MISSING_APP, OWNED_APP],
       concurrency: 2,
     });
 
@@ -45,7 +42,7 @@ liveDescribe('apps live contract', () => {
     expect(result[2]?.status).toBe('fulfilled');
 
     const missing = result[1];
-    expect(missing?.appId).toBe(missingId);
+    expect(missing?.appId).toBe(MISSING_APP);
     expect(missing?.status).toBe('rejected');
     if (missing?.status === 'rejected') {
       expect(missing.error).toBeInstanceOf(NotFoundError);

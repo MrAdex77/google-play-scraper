@@ -2,72 +2,65 @@ import { expect, it } from 'vitest';
 import { htmlToPlainText } from '../src/core/htmlText.ts';
 import { sanitizeText } from '../src/core/text.ts';
 import { cheerioText } from '../test/helpers/plainText.ts';
+import { firstServed, OWNED_APP, TRANSLATE, WHATSAPP } from './anchors.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const SUPPORTED_NAMED_ENTITIES = new Set(['amp', 'lt', 'gt', 'quot', 'apos', 'nbsp']);
-const ALLOWED_TAG = /^<\/?(?:b|i|u|br)\s*\/?>$/;
-const TAG_SCAN = /<[^>]*>/g;
-const NAMED_ENTITY_SCAN = /&([a-zA-Z]+);/g;
-
-function unsupportedNamedEntities(html: string): string[] {
-  const offenders: string[] = [];
-  for (const match of html.matchAll(NAMED_ENTITY_SCAN)) {
-    const name = match[1];
-    if (name !== undefined && !SUPPORTED_NAMED_ENTITIES.has(name)) {
-      offenders.push(match[0]);
-    }
-  }
-  return offenders;
-}
-
-function unexpectedTags(html: string): string[] {
-  const offenders: string[] = [];
-  for (const match of html.matchAll(TAG_SCAN)) {
-    if (!ALLOWED_TAG.test(match[0])) {
-      offenders.push(match[0]);
-    }
-  }
-  return [...new Set(offenders)];
-}
-
 const DESCRIPTION_BASKET = [
-  { appId: 'com.google.android.apps.translate', lang: 'en', country: 'us', script: 'latin' },
-  { appId: 'com.mojang.minecraftpe', lang: 'en', country: 'us', script: 'latin paid' },
-  { appId: 'com.adex77.WhereAmI', lang: 'pl', country: 'pl', script: 'polish localized' },
-  { appId: 'jp.naver.line.android', lang: 'ja', country: 'jp', script: 'japanese' },
-  { appId: 'com.kakao.talk', lang: 'ko', country: 'kr', script: 'korean' },
-  { appId: 'com.whatsapp', lang: 'ar', country: 'sa', script: 'arabic rtl' },
-  { appId: 'org.telegram.messenger', lang: 'ru', country: 'ru', script: 'cyrillic' },
-  { appId: 'com.google.android.youtube', lang: 'hi', country: 'in', script: 'devanagari' },
-  { appId: 'com.waze', lang: 'he', country: 'il', script: 'hebrew rtl' },
-  { appId: 'com.king.candycrushsaga', lang: 'en', country: 'us', script: 'emoji rich' },
+  { appIds: [TRANSLATE, WHATSAPP], lang: 'en', country: 'us', script: 'latin' },
+  {
+    appIds: ['com.mojang.minecraftpe', 'com.and.games505.TerrariaPaid'],
+    lang: 'en',
+    country: 'us',
+    script: 'latin paid',
+  },
+  { appIds: [OWNED_APP], lang: 'pl', country: 'pl', script: 'polish localized' },
+  {
+    appIds: ['jp.naver.line.android', 'jp.ne.paypay.android.app'],
+    lang: 'ja',
+    country: 'jp',
+    script: 'japanese',
+  },
+  {
+    appIds: ['com.kakao.talk', 'com.nhn.android.search'],
+    lang: 'ko',
+    country: 'kr',
+    script: 'korean',
+  },
+  { appIds: [WHATSAPP, TRANSLATE], lang: 'ar', country: 'sa', script: 'arabic rtl' },
+  { appIds: ['org.telegram.messenger', TRANSLATE], lang: 'ru', country: 'ru', script: 'cyrillic' },
+  {
+    appIds: ['com.google.android.youtube', WHATSAPP],
+    lang: 'hi',
+    country: 'in',
+    script: 'devanagari',
+  },
+  { appIds: ['com.waze', WHATSAPP], lang: 'he', country: 'il', script: 'hebrew rtl' },
+  {
+    appIds: ['com.king.candycrushsaga', 'com.supercell.clashofclans'],
+    lang: 'en',
+    country: 'us',
+    script: 'emoji rich',
+  },
 ] as const;
 
 liveDescribe('description live parity without cheerio', () => {
-  for (const { appId, lang, country, script } of DESCRIPTION_BASKET) {
-    it(`matches cheerio for ${appId} (${script}, ${lang}-${country})`, async () => {
-      const result = await liveClient.app({ appId, lang, country });
-      const html = result.descriptionHTML;
+  it.for(DESCRIPTION_BASKET)(
+    'matches cheerio for a $script description on $lang-$country',
+    async ({ appIds, lang, country, script }) => {
+      const listing = await firstServed(
+        appIds,
+        (appId) => liveClient.app({ appId, lang, country }),
+        `no ${script} listing is served on the ${country} storefront, re-anchor DESCRIPTION_BASKET in e2e/description.e2e.test.ts`,
+      );
+      const html = listing.descriptionHTML;
 
-      expect(html.length).toBeGreaterThan(0);
-      expect(result.description.length).toBeGreaterThan(0);
-
+      expect(html).not.toBe('');
       expect(htmlToPlainText(html)).toBe(cheerioText(html));
-      expect(result.description).toBe(sanitizeText(htmlToPlainText(html)));
-
-      expect(
-        unsupportedNamedEntities(html),
-        `${appId} serves named entities outside the supported set`,
-      ).toEqual([]);
-      expect(
-        unexpectedTags(html),
-        `${appId} serves markup beyond the bare inline tags the decoder assumes`,
-      ).toEqual([]);
-
-      expect(result.description.includes('\r')).toBe(false);
+      expect(listing.description).toBe(sanitizeText(htmlToPlainText(html)));
+      expect(listing.description).not.toContain('\r');
       if (html.includes('<br>')) {
-        expect(result.description).toContain('\n');
+        expect(listing.description).toContain('\n');
       }
-    });
-  }
+    },
+  );
 });

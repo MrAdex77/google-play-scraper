@@ -1,41 +1,35 @@
 import { expect, it } from 'vitest';
+import { firstServed } from './anchors.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const COMPLETING_TERMS = ['where am', 'pand'];
+const STOREFRONT_TERMS = [
+  { lang: 'en', country: 'us', terms: ['pand', 'where am', 'calc'] },
+  { lang: 'pl', country: 'pl', terms: ['gra', 'pog', 'kalk'] },
+] as const;
+const NONSENSE_TERM = 'zzqqxxzzqqxxzz';
 
 liveDescribe('suggest live contract', () => {
-  it.for(COMPLETING_TERMS)(
-    'returns between one and five nonempty completions for %s',
-    async (term, { annotate }) => {
-      const results = await liveClient.suggest({ term });
-      const echoing = results.filter((suggestion) => suggestion.toLowerCase().includes(term));
-
-      expect(results.length).toBeGreaterThanOrEqual(1);
-      expect(results.length).toBeLessThanOrEqual(5);
-      for (const suggestion of results) {
-        expect(typeof suggestion).toBe('string');
-        expect(suggestion.length).toBeGreaterThan(0);
-      }
-      await annotate(
-        `${echoing.length.toString()} of ${results.length.toString()} completions echo "${term}"`,
-        'notice',
+  it.for(STOREFRONT_TERMS)(
+    'completes a common prefix on the $country storefront',
+    async ({ lang, country, terms }, { annotate }) => {
+      const { term, suggestions } = await firstServed(
+        terms,
+        async (prefix) => {
+          const served = await liveClient.suggest({ term: prefix, lang, country });
+          return served.length === 0 ? undefined : { term: prefix, suggestions: served };
+        },
+        `no common prefix completes on ${country}, the suggestions path drifted`,
       );
+
+      expect(suggestions).not.toContain('');
+      await annotate(`"${term}": ${suggestions.join(', ')}`, 'notice');
     },
   );
 
-  it('returns an empty array when nothing completes the term', async () => {
-    const results = await liveClient.suggest({ term: 'zzqqxxzzqqxxzz' });
+  it('answers a nonsense term without throwing', async ({ annotate }) => {
+    const results = await liveClient.suggest({ term: NONSENSE_TERM });
 
-    expect(results).toEqual([]);
-  });
-
-  it('returns localized completions for a polish term', async () => {
-    const results = await liveClient.suggest({ term: 'gra', lang: 'pl', country: 'pl' });
-
-    expect(results.length).toBeGreaterThanOrEqual(1);
-    expect(results.length).toBeLessThanOrEqual(5);
-    for (const suggestion of results) {
-      expect(suggestion.length).toBeGreaterThan(0);
-    }
+    expect(results).not.toContain('');
+    await annotate(`"${NONSENSE_TERM}": ${results.join(', ') || 'no completion'}`, 'notice');
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest';
 import { clientFromOptions, type HttpClient, type ResolveClient } from '../src/core/http.ts';
-import { createClient, type AppItem } from '../src/index.ts';
+import { createClient, type App, type AppItem, type AppOptions } from '../src/index.ts';
+import { firstServed, listedAmong, PAID_APPS } from './anchors.ts';
 import { expectOfferAgreement } from './contracts.ts';
 
 const LIVE_TESTS_DISABLED = process.env.GP_E2E === '0';
@@ -36,6 +37,26 @@ export interface Storefront {
   lang: string;
 }
 
+export const US_STOREFRONT: Storefront = { country: 'us', lang: 'en' };
+
+export function listedApps(
+  appIds: readonly string[],
+  options: Omit<AppOptions, 'appId'> = {},
+): Promise<App[]> {
+  return listedAmong(appIds, (appId) => liveClient.app({ appId, ...options }));
+}
+
+export function findPaidApp(storefront: Storefront): Promise<App> {
+  return firstServed(
+    PAID_APPS,
+    async (appId) => {
+      const listing = await liveClient.app({ appId, ...storefront });
+      return listing.price > 0 ? listing : undefined;
+    },
+    `no listing of the paid pool reads a price on ${storefront.country}: repair the price path, or re-anchor PAID_APPS in e2e/anchors.ts if they all went on sale`,
+  );
+}
+
 function pricedFirstSample(items: readonly AppItem[]): AppItem[] {
   const priced = items.filter((item) => item.currency !== undefined);
   const free = items.filter((item) => item.currency === undefined);
@@ -48,12 +69,20 @@ export async function expectListingOffersAgree(
   label: string,
 ): Promise<void> {
   const sample = pricedFirstSample(items);
+  const listings = await listedApps(
+    sample.map((item) => item.appId),
+    storefront,
+  );
+  const compared = sample.flatMap((item) => {
+    const listing = listings.find(({ appId }) => appId === item.appId);
+    return listing === undefined ? [] : [{ item, listing }];
+  });
+
   expect(
-    sample.some((item) => item.price > 0),
-    `${label}: no paid item among ${items.length.toString()} apps, re-anchor the paid sample`,
+    compared.some(({ item }) => item.price > 0),
+    `${label}: no listed app with a price to compare, re-anchor the paid sample`,
   ).toBe(true);
-  for (const item of sample) {
-    const listing = await liveClient.app({ appId: item.appId, ...storefront });
+  for (const { item, listing } of compared) {
     expectOfferAgreement(item, listing, label);
   }
 }
@@ -62,16 +91,14 @@ export async function expectDeveloperIdAgreesWithApp(
   items: readonly AppItem[],
   label: string,
 ): Promise<void> {
-  const linked = items.find((item) => item.developerId !== undefined);
-  expect(
-    linked,
-    `${label}: no item carries a developerId, the cluster developer link drifted`,
-  ).toBeDefined();
-  if (linked === undefined) {
-    return;
-  }
-  const listing = await liveClient.app({ appId: linked.appId });
-  expect(listing.developerId, `${label} ${linked.appId}: developerId must match app()`).toBe(
-    linked.developerId,
+  const linked = items.filter((item) => item.developerId !== undefined);
+  const listing = await firstServed(
+    linked.map((item) => item.appId),
+    (appId) => liveClient.app({ appId }),
+    `${label}: no listed item carries a developerId, the cluster developer link drifted`,
+  );
+  const item = linked.find(({ appId }) => appId === listing.appId);
+  expect(item?.developerId, `${label} ${listing.appId}: developerId must match app()`).toBe(
+    listing.developerId,
   );
 }

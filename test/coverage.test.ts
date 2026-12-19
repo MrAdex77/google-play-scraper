@@ -33,6 +33,12 @@ describe('fieldCoverage', () => {
     expect(fieldCoverage(items, 'free').filled).toBe(1);
   });
 
+  it('treats an empty list as unfilled', () => {
+    const items = [{ screenshots: [] }, { screenshots: ['https://example.com/shot.png'] }];
+
+    expect(fieldCoverage(items, 'screenshots').filled).toBe(1);
+  });
+
   it('yields ratio zero for an empty item list', () => {
     expect(fieldCoverage([], 'score')).toEqual({ filled: 0, total: 0, ratio: 0 });
   });
