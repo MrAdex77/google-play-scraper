@@ -69,19 +69,21 @@ export async function expectListingOffersAgree(
   label: string,
 ): Promise<void> {
   const sample = pricedFirstSample(items);
-  expect(
-    sample.some((item) => item.price > 0),
-    `${label}: no paid item among ${items.length.toString()} apps, re-anchor the paid sample`,
-  ).toBe(true);
   const listings = await listedApps(
     sample.map((item) => item.appId),
     storefront,
   );
-  for (const item of sample) {
+  const compared = sample.flatMap((item) => {
     const listing = listings.find(({ appId }) => appId === item.appId);
-    if (listing !== undefined) {
-      expectOfferAgreement(item, listing, label);
-    }
+    return listing === undefined ? [] : [{ item, listing }];
+  });
+
+  expect(
+    compared.some(({ item }) => item.price > 0),
+    `${label}: no listed app with a price to compare, re-anchor the paid sample`,
+  ).toBe(true);
+  for (const { item, listing } of compared) {
+    expectOfferAgreement(item, listing, label);
   }
 }
 

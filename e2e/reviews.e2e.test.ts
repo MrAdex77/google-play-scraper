@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createReviews } from '../src/features/reviews/reviews.ts';
 import { device, sort, type Device, type IntegrityEvent, type Review } from '../src/index.ts';
-import { MISSING_APP, OWNED_APP, TRANSLATE, WHATSAPP } from './anchors.ts';
+import { firstServed, MISSING_APP, OWNED_APP, TRANSLATE, WHATSAPP } from './anchors.ts';
 import {
   expectReviewsContract,
   expectServed,
@@ -10,7 +10,12 @@ import {
 } from './contracts.ts';
 import { expectFieldFilledSomewhere } from './fieldPresence.ts';
 import { liveClient, liveDescribe, memoizingResolveClient } from './helpers.ts';
-import { findReviewFilterAnchor, type ReviewFilter } from './reviewAnchors.ts';
+import {
+  findReviewFilterAnchor,
+  probeReviewFilter,
+  REVIEW_FILTER_ANCHORS,
+  type ReviewFilter,
+} from './reviewAnchors.ts';
 
 const ONE_STAR = 1;
 const PAGE_SIZE = 20;
@@ -36,22 +41,32 @@ function expectDisjoint(left: readonly Review[], right: readonly Review[], label
   ).toEqual([]);
 }
 
-async function twoFilteredPages(
+function twoFilteredPages(
   filter: ReviewFilter,
   label: string,
 ): Promise<{ appId: string; reviews: Review[] }> {
-  const { appId, page, token } = await findReviewFilterAnchor(filter, label);
-  const next = await liveClient.reviews({
-    appId,
-    paginate: true,
-    nextPaginationToken: token,
-    ...filter,
-  });
+  return firstServed(
+    REVIEW_FILTER_ANCHORS,
+    async (appId) => {
+      const anchor = await probeReviewFilter(appId, filter);
+      if (anchor === undefined) {
+        return undefined;
+      }
+      const { page, token } = anchor;
+      const next = await liveClient.reviews({
+        appId,
+        paginate: true,
+        nextPaginationToken: token,
+        ...filter,
+      });
 
-  expectDisjoint(next.data, page.data, `${label}: page two repeats page one`);
-  const reviews = [...page.data, ...next.data];
-  expectReviewsContract(reviews, appId, label);
-  return { appId, reviews };
+      expectDisjoint(next.data, page.data, `${label}: page two repeats page one`);
+      const reviews = [...page.data, ...next.data];
+      expectReviewsContract(reviews, appId, label);
+      return next.data.length === 0 ? undefined : { appId, reviews };
+    },
+    `${label}: no review filter anchor serves two pages, the filter or the token drifted, or re-anchor REVIEW_FILTER_ANCHORS in e2e/reviewAnchors.ts`,
+  );
 }
 
 liveDescribe('reviews live contract', () => {
@@ -123,6 +138,7 @@ liveDescribe('reviews live contract', () => {
     const timestamps = data.map((review) => Date.parse(review.date));
 
     expectServed(data, 'newest sorted reviews');
+    expectReviewsContract(data, WHATSAPP, 'newest sorted reviews');
     expect(timestamps).toEqual(timestamps.toSorted((left, right) => right - left));
   });
 

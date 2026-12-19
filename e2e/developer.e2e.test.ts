@@ -7,7 +7,7 @@ import {
   type DeveloperApp,
   type IntegrityEvent,
 } from '../src/index.ts';
-import { GOOGLE_DEV_ID, OWNED_APP, unlessDelisted, WHATSAPP } from './anchors.ts';
+import { firstServed, GOOGLE_DEV_ID, OWNED_APP, unlessDelisted, WHATSAPP } from './anchors.ts';
 import {
   expectAppItemsContract,
   expectListingAgreement,
@@ -16,10 +16,10 @@ import {
   type PageShapes,
 } from './contracts.ts';
 import {
-  findDeveloperContinuationAnchor,
   NAME_DEVELOPER_ANCHORS,
   NUMERIC_DEVELOPER_ANCHORS,
   PAID_DEVELOPER_ANCHORS,
+  probeDeveloperContinuation,
 } from './developerAnchors.ts';
 import { expectFieldFilledOnEachPageShape } from './fieldPresence.ts';
 import {
@@ -32,6 +32,9 @@ import {
   type Storefront,
 } from './helpers.ts';
 
+const CONTINUED_APPS = 60;
+const REPAIR_HINT =
+  'repair the token or price path, or re-anchor the pool in e2e/developerAnchors.ts';
 const DEVELOPER_POOLS = [
   { kind: 'numeric', devIds: NUMERIC_DEVELOPER_ANCHORS },
   { kind: 'name', devIds: NAME_DEVELOPER_ANCHORS },
@@ -53,18 +56,22 @@ interface ContinuedDeveloper extends PageShapes<DeveloperApp> {
   devId: string;
 }
 
-async function continuedDeveloper(
-  devIds: readonly string[],
+async function continueDeveloper(
+  devId: string,
   storefront: Storefront,
-): Promise<ContinuedDeveloper> {
+): Promise<ContinuedDeveloper | undefined> {
   const degradations: DegradationEvent[] = [];
   const integrity: IntegrityEvent[] = [];
   const resolveClient = memoizingResolveClient();
-  const { devId, apps } = await findDeveloperContinuationAnchor(devIds, resolveClient, storefront);
+  const anchor = await probeDeveloperContinuation(devId, resolveClient, storefront);
+  if (anchor === undefined) {
+    return undefined;
+  }
 
   const items = await narrowDeveloper(createDeveloper(app, resolveClient))({
     devId,
     ...storefront,
+    num: anchor.apps.length + CONTINUED_APPS,
     onDegradation: (event) => degradations.push(event),
     onIntegrityEvent: (event) => integrity.push(event),
   });
@@ -72,14 +79,35 @@ async function continuedDeveloper(
   expect(degradations, `${devId} degraded`).toEqual([]);
   expect(integrity, `${devId} resolved away from its anchor`).toEqual([]);
   expectAppItemsContract(items, `${devId} developer`);
-  return { devId, ...splitAtFirstPage(items, apps, `${devId} developer`) };
+  return { devId, ...splitAtFirstPage(items, anchor.apps, `${devId} developer`) };
+}
+
+function continuedDeveloper(devIds: readonly string[]): Promise<ContinuedDeveloper> {
+  return firstServed(
+    devIds,
+    (devId) => continueDeveloper(devId, US_STOREFRONT),
+    `no developer page serves a continuation token: ${REPAIR_HINT}`,
+  );
+}
+
+function paidContinuedDeveloper(storefront: Storefront): Promise<ContinuedDeveloper> {
+  return firstServed(
+    PAID_DEVELOPER_ANCHORS,
+    async (devId) => {
+      const developer = await continueDeveloper(devId, storefront);
+      return developer?.continuation.some((item) => item.price > 0) === true
+        ? developer
+        : undefined;
+    },
+    `no developer page prices an app past its first page on ${storefront.country}: ${REPAIR_HINT}`,
+  );
 }
 
 liveDescribe('developer live contract', () => {
   it.for(DEVELOPER_POOLS)(
     'follows the continuation of a $kind developer page',
     async ({ devIds }, { annotate }) => {
-      const { devId, ...shapes } = await continuedDeveloper(devIds, US_STOREFRONT);
+      const { devId, ...shapes } = await continuedDeveloper(devIds);
       const label = `${devId} developer`;
 
       expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
@@ -92,7 +120,7 @@ liveDescribe('developer live contract', () => {
     'prices continuation items exactly in a $shape storefront',
     async ({ country, lang, currency }) => {
       const storefront = { country, lang };
-      const { devId, continuation } = await continuedDeveloper(PAID_DEVELOPER_ANCHORS, storefront);
+      const { devId, continuation } = await paidContinuedDeveloper(storefront);
 
       expect(continuation.map((item) => item.currency)).toContain(currency);
       await expectListingOffersAgree(continuation, storefront, `${country} ${devId} continuation`);

@@ -19,18 +19,23 @@ export interface DeveloperContinuationAnchor extends DeveloperFirstPage {
   devId: string;
 }
 
+export async function probeDeveloperContinuation(
+  devId: string,
+  resolveClient: ResolveClient,
+  storefront: Storefront,
+): Promise<DeveloperContinuationAnchor | undefined> {
+  const query = { devId, ...storefront, throttle: 1 };
+  const first = await fetchDeveloperFirstPage(query, resolveClient);
+  return first.token === undefined ? undefined : { ...first, devId };
+}
+
 export async function findDeveloperContinuationAnchor(
   devIds: readonly string[],
   resolveClient: ResolveClient,
-  storefront: Storefront = US_STOREFRONT,
 ): Promise<DeveloperContinuationAnchor> {
   return firstServed(
     devIds,
-    async (devId) => {
-      const query = { devId, ...storefront, throttle: 1 };
-      const first = await fetchDeveloperFirstPage(query, resolveClient);
-      return first.token === undefined ? undefined : { ...first, devId };
-    },
-    `no developer page serves a continuation token for ${JSON.stringify(storefront)}: re-anchor that pool in e2e/developerAnchors.ts or repair the token path`,
+    (devId) => probeDeveloperContinuation(devId, resolveClient, US_STOREFRONT),
+    'no developer page serves a continuation token: re-anchor that pool in e2e/developerAnchors.ts or repair the token path',
   );
 }
