@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { IntegrityEvent } from '../src/index.ts';
-import { firstServed, TRANSLATE, unlessDelisted } from './anchors.ts';
+import { firstServed, OWNED_APP, unlessDelisted } from './anchors.ts';
 import {
   expectAppItemsContract,
   expectListingContract,
@@ -160,7 +160,7 @@ liveDescribe('availability and catalogue edges live contract', () => {
   it.for(NON_LATIN_STOREFRONTS)(
     'serves google labels in the script of $lang',
     async ({ lang, country }) => {
-      const listing = await liveClient.app({ appId: TRANSLATE, lang, country });
+      const listing = await liveClient.app({ appId: OWNED_APP, lang, country });
 
       expectListingContract(listing, `${lang} listing`);
       expect(listing.genre).toMatch(NON_ASCII);

@@ -29,6 +29,10 @@ liveDescribe('list live contract', () => {
       items.map((item) => item.free),
       'top free games: no item reads as free, the offer path drifted',
     ).toContain(true);
+    expect(
+      items.filter((item) => item.price > 0),
+      'top free games: an item of the free chart costs something',
+    ).toEqual([]);
     expectFieldFilledSomewhere('top free games', items, [
       'score',
       'scoreText',

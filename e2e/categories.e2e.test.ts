@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { categories, category } from '../src/index.ts';
-import { expectServed } from './contracts.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
 liveDescribe('categories live contract', () => {
@@ -21,6 +21,7 @@ liveDescribe('categories live contract', () => {
         category: cat,
       });
       expectServed(items, `${cat} chart`);
+      expectAppItemsContract(items, `${cat} chart`);
     }
   });
 });

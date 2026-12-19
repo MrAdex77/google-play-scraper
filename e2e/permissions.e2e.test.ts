@@ -41,6 +41,7 @@ liveDescribe('permissions live contract', () => {
       const detailed = await liveClient.permissions({ appId });
       const short = await liveClient.permissions({ appId, short: true });
 
+      expectPermissionsContract(detailed, appId);
       expect(short).toEqual(uniqueCommonPermissions(detailed));
     },
   );

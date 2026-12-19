@@ -88,8 +88,8 @@ liveDescribe('datasafety live contract', () => {
   );
 
   it('localizes the report labels', async () => {
-    const english = await liveClient.dataSafety({ appId: TRANSLATE });
-    const polish = await liveClient.dataSafety({ appId: TRANSLATE, lang: 'pl' });
+    const english = await liveClient.dataSafety({ appId: OWNED_APP });
+    const polish = await liveClient.dataSafety({ appId: OWNED_APP, lang: 'pl' });
 
     expectServed(practicesOf(english), 'english security practices');
     expectServed(practicesOf(polish), 'polish security practices');
