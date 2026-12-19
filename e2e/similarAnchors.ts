@@ -1,4 +1,3 @@
-import { NotFoundError } from '../src/core/errors.ts';
 import type { ResolveClient } from '../src/core/http.ts';
 import {
   fetchSimilarFirstPage,
@@ -42,33 +41,12 @@ export function similarQueryFor(
   return { appId, ...storefront, throttle: 1 };
 }
 
-export async function fetchListedSimilarFirstPage(
-  query: SimilarQuery,
+export async function probeSimilarContinuation(
+  appId: string,
   resolveClient: ResolveClient,
-): Promise<SimilarFirstPage | undefined> {
-  try {
-    return await fetchSimilarFirstPage(query, resolveClient);
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
-export async function findSimilarContinuationAnchor(
-  appIds: readonly string[],
-  resolveClient: ResolveClient,
-  storefront: Storefront = DEFAULT_STOREFRONT,
-): Promise<SimilarContinuationAnchor> {
-  for (const appId of appIds) {
-    const query = similarQueryFor(appId, storefront);
-    const first = await fetchListedSimilarFirstPage(query, resolveClient);
-    if (first?.token !== undefined) {
-      return { ...first, query, token: first.token };
-    }
-  }
-  throw new Error(
-    `no similar anchor among ${appIds.join(', ')} serves a first page with a continuation token for ${JSON.stringify(storefront)}: re-anchor that pool in e2e/similarAnchors.ts or repair the token path, see "Similar continuation pool" in docs/RUNBOOK.md`,
-  );
+  storefront: Storefront,
+): Promise<SimilarContinuationAnchor | undefined> {
+  const query = similarQueryFor(appId, storefront);
+  const first = await fetchSimilarFirstPage(query, resolveClient);
+  return first.token === undefined ? undefined : { ...first, query, token: first.token };
 }
