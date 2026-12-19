@@ -200,8 +200,8 @@ What a count was once used to prove is proven by identity instead:
 - **Nothing was dropped or reordered.** The ids on the first page equal the ids
   the result starts with, and a stream equals the list read from the same pages.
 - **A result without a token is whole.** The ids equal those of its only page.
-- **A filter reached Google.** Every review carries the requested score, no app
-  of a paid search reads as free, and a device stream shares no review with
+- **A filter reached Google.** Every review carries the requested score, a paid
+  search holds an app that costs something, and a device stream shares no review with
   the mobile stream of the same app.
 
 For search, similar and developer the anchor and the call under test have to read
@@ -209,9 +209,11 @@ the same first page, because Google can serve one cluster with a token on one
 request and without it on the next (issue #197). Build both on one
 `memoizingResolveClient()`.
 
-`num`, `pageSize`, the similar and suggestion caps and the number of requests an
-iterator issues are properties of this library, so the offline suite proves them
-deterministically and the live suite does not repeat them.
+The similar and suggestion caps and the number of requests an iterator issues are
+properties of this library, so the offline suite proves them deterministically.
+It also proves that `num` and `pageSize` are written into the request. Whether
+Google still honours the size it is sent is a known gap: only a count could show
+it, and a page of another size parses correctly.
 
 ### Shared invariants
 
@@ -296,29 +298,32 @@ the library first. If one of them carries the state, replace the stale entries
 and commit as `test(e2e): re-anchor the <name> pool`. If none does, treat it as a
 drift. Never delete a pool assertion, since it is the only live gate on its path.
 
-| Pool                                                     | File                         | State at least one entry carries                          |
-| -------------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
-| `PAID_APPS`                                              | `e2e/anchors.ts`             | costs something on the `us`, `de` and `jp` storefronts    |
-| `NUMERIC_DEVELOPER_ANCHORS`, `NAME_DEVELOPER_ANCHORS`    | `e2e/developerAnchors.ts`    | developer page with a continuation token                  |
-| `PAID_DEVELOPER_ANCHORS`                                 | `e2e/developerAnchors.ts`    | the same, with paid apps past the first page              |
-| `SEARCH_CONTINUATION_ANCHORS`                            | `e2e/searchAnchors.ts`       | search with a continuation token                          |
-| `SIMILAR_CONTINUATION_ANCHORS`, `SPARSE_SIMILAR_ANCHORS` | `e2e/similarAnchors.ts`      | similar cluster with a continuation token                 |
-| `PAID_SIMILAR_CONTINUATION_ANCHORS`                      | `e2e/similarAnchors.ts`      | the same, with a paid app past the first page on `de`     |
-| `REVIEW_FILTER_ANCHORS`                                  | `e2e/reviewAnchors.ts`       | filtered review page with a token, per device and score   |
-| `EXACT_MATCH_CARD_CANDIDATES`                            | `e2e/search.e2e.test.ts`     | exact match card for its package id                       |
-| `PLAY_PASS_CANDIDATES`                                   | `e2e/edgeCases.e2e.test.ts`  | included in Play Pass                                     |
-| `REGION_RESTRICTED_ANCHORS`                              | `e2e/edgeCases.e2e.test.ts`  | sold on its home storefront and withheld abroad           |
-| `STOREFRONT_SENSITIVE_ANCHORS`                           | `e2e/datasafety.e2e.test.ts` | data safety practices that differ between two storefronts |
+| Pool                                                  | File                         | State at least one entry carries                          |
+| ----------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
+| `PAID_APPS`                                           | `e2e/anchors.ts`             | costs something on the `us`, `de` and `jp` storefronts    |
+| `NUMERIC_DEVELOPER_ANCHORS`, `NAME_DEVELOPER_ANCHORS` | `e2e/developerAnchors.ts`    | developer page with a continuation token                  |
+| `PAID_DEVELOPER_ANCHORS`                              | `e2e/developerAnchors.ts`    | the same, with paid apps past the first page              |
+| `SEARCH_CONTINUATION_ANCHORS`                         | `e2e/searchAnchors.ts`       | search with a continuation token                          |
+| `SIMILAR_CONTINUATION_ANCHORS`                        | `e2e/similarAnchors.ts`      | similar cluster with a continuation token                 |
+| `PAID_SIMILAR_CONTINUATION_ANCHORS`                   | `e2e/similarAnchors.ts`      | the same, with a paid app past the first page on `de`     |
+| `REVIEW_FILTER_ANCHORS`                               | `e2e/reviewAnchors.ts`       | filtered review page with a token, per device and score   |
+| `EXACT_MATCH_CARD_CANDIDATES`                         | `e2e/search.e2e.test.ts`     | exact match card for its package id                       |
+| `PLAY_PASS_CANDIDATES`                                | `e2e/edgeCases.e2e.test.ts`  | included in Play Pass                                     |
+| `REGION_RESTRICTED_ANCHORS`                           | `e2e/edgeCases.e2e.test.ts`  | sold on its home storefront and withheld abroad           |
+| `ID_SHAPES`                                           | `e2e/appId.e2e.test.ts`      | app with that id shape that has reviews                   |
+| `STOREFRONT_TERMS`                                    | `e2e/suggest.e2e.test.ts`    | prefix that completes on its storefront                   |
+| `STOREFRONT_SENSITIVE_ANCHORS`                        | `e2e/datasafety.e2e.test.ts` | data safety practices that differ between two storefronts |
 
 `SPARSE_LISTINGS` and `PREREGISTRATION_CANDIDATES` in
 `e2e/edgeCases.e2e.test.ts` carry no state gate. Listings gain ratings and
-launch, so the suite asserts the contract on each and annotates how many are
+launch, so the suite asserts the contract on each and annotates which ones are
 still in that state. Both branches are covered offline in
 `src/features/app/app.test.ts`.
 
-`TOKENLESS_SEARCH_TERMS` carries no gate either. A search without a token is the
-only live route onto a result that ends at its first page, and the tests that
-need one skip with a reason on the day Google paginates every probed term.
+`TOKENLESS_SEARCH_TERMS` and `SPARSE_SIMILAR_ANCHORS` carry no gate either. They
+are walked with `findServed`, and a test that needs one skips with a reason on the
+day Google paginates every probed term or no sparse cluster. The token paths
+themselves are gated by the continuation pools above.
 
 Preregistration and the offer node are independent, and conflating them broke
 the scheduled run once already. Measured on 2026-08-28,
