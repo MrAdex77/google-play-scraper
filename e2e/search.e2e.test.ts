@@ -37,6 +37,7 @@ const BROAD_SEARCHES = [
 ] as const;
 const NONSENSE_TERM = 'zxqwkjhzxqwkjhqpz';
 const MAX_RESULTS = 250;
+const EXACT_MATCH_CARD_POSITIONS = 1;
 const EXACT_MATCH_CARD_CANDIDATES = [
   'com.spotify.music',
   'com.whatsapp',
@@ -202,7 +203,7 @@ liveDescribe('search live contract', () => {
 
     expect(
       events.map((event) => event.reason),
-      'exact match card drift: section-anchor-fallback means re-pin EXACT_MATCH_MAPPINGS.card in src/features/search/specs.ts, optional-section-parse means a required card field moved',
+      'exact match card drift: section-anchor-fallback means re-pin EXACT_MATCH_MAPPINGS.card in src/features/search/specs.ts, optional-section-parse means a card field or its description moved',
     ).toEqual([]);
     expectServed(
       surfaced,
@@ -218,7 +219,10 @@ liveDescribe('search live contract', () => {
 
     expect(shapes.continuation.map((item) => item.appId)).toEqual(expect.arrayContaining(added));
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
-    expectSummarySourceOnEachPageShape(label, shapes);
+    expectSummarySourceOnEachPageShape(label, {
+      ...shapes,
+      firstPage: shapes.firstPage.slice(EXACT_MATCH_CARD_POSITIONS),
+    });
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
     await annotate(`"${query.term}" anchored the continuation`, 'notice');
   });

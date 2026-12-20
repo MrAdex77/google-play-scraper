@@ -184,18 +184,12 @@ export function splitAtFirstPage<Item extends Identified>(
   return { firstPage: items.slice(0, boundary), continuation };
 }
 
-function isExactMatchCardPosition(item: AppItem, index: number): boolean {
-  return index === 0 && item.developerId !== undefined;
-}
-
 export function expectSummarySourceOnEachPageShape(
   label: string,
   { firstPage, continuation }: PageShapes<AppItem>,
 ): void {
-  const rows = firstPage.filter((item, index) => !isExactMatchCardPosition(item, index));
-
   expect(
-    rows.filter((item) => item.summarySource === 'shortDescription').map(identityOf),
+    firstPage.filter((item) => item.summarySource === 'shortDescription').map(identityOf),
     `${label}: a first page row summary must be the description`,
   ).toEqual([]);
   expect(
