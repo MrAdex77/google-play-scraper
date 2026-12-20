@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import type { ContinuationAnchor } from './contracts.ts';
+import type { PageShapes } from './contracts.ts';
 import { fieldCoverage } from './coverage.ts';
 
 export function expectFieldFilledSomewhere(
@@ -16,19 +16,9 @@ export function expectFieldFilledSomewhere(
 
 export function expectFieldFilledOnEachPageShape(
   context: string,
-  items: readonly Record<string, unknown>[],
-  anchor: ContinuationAnchor,
+  { firstPage, continuation }: PageShapes<Record<string, unknown>>,
   fields: readonly string[],
 ): void {
-  const continuation = items.slice(anchor.firstPageCount);
-  expect(
-    continuation.length,
-    `${context}: the aggregate never crossed the ${anchor.firstPageCount.toString()} items of the first page, so there is no continuation shape to check`,
-  ).toBeGreaterThan(0);
-  expectFieldFilledSomewhere(
-    `${context} first page`,
-    items.slice(0, anchor.firstPageCount),
-    fields,
-  );
+  expectFieldFilledSomewhere(`${context} first page`, firstPage, fields);
   expectFieldFilledSomewhere(`${context} continuation`, continuation, fields);
 }

@@ -124,227 +124,129 @@ returns when the request body itself is malformed, so treat it as a drift in
 
 The scheduled suite exists to catch scraper breakage, not catalogue movement. An
 assertion that fails because Google reshuffled its catalogue creates a false
-`contract-breakage` issue and trains everyone to ignore the signal. By default
-an assertion under `e2e/` must therefore stay true no matter what Google serves
-today, which leaves four ordinary kinds:
+`contract-breakage` issue and trains everyone to ignore the signal. Five rules
+keep every assertion under `e2e/` true whatever Google serves today:
 
-1. **Shape.** A field exists with the right type, a url resolves to the store
-   origin, an icon is served over https.
-2. **Cross-field consistency.** Two fields that come from _different_ page
-   nodes have to agree: `free` against `price` and `currency`, `score` against
-   `scoreText`, `installs` against `minInstalls`, the histogram against the
-   rating count. These are the sharpest breakage detectors in the suite because
-   a drifted path breaks the agreement immediately while catalogue movement
-   never does. Two fields parsed from the same node are not an invariant, they
-   are a tautology: `offersIAP` and `IAPRange` both read `[1, 2, 19, 0]`, so
-   only the shape of `IAPRange` is worth asserting. Agreement is only an
-   invariant where the page derives one field from the other. Two counts that
-   Google computes separately are not in a subset relation even when one reads
-   as a subset of the other in every sample: issue #175 came from requiring
-   the review count to stay at or below the rating count, and a game three
-   weeks out of preregistration served 145 ratings, a histogram summing to 143
-   and 376 reviews. A bound between two independently computed quantities,
-   measured from samples, is catalogue state whatever its margin. The
-   histogram tolerance below is different in kind: the buckets and the rating
-   count are one identity (the buckets sum to the count) read at two moments,
-   and the tolerance absorbs the lag between those moments.
-3. **Self-anchoring.** The assertion derives its expectation from the same
-   run, for example the search result set matching the first page it was built
-   from, or `list` returning exactly `num` items for a `num` below the chart
-   depth the same run just measured.
-4. **Immutable fact.** A release date already in the past, an app id that
-   resolves forever, a category id that is part of the taxonomy constant.
+1. **Never assert how many.** No floor, ceiling, equality or fill ratio on
+   returned data, and no comparison of two lengths. See "Counting rules".
+2. **Require a non empty result only where empty means drift.** A drifted item
+   path reads as an empty list, so `expectServed` sits on unfiltered flagship
+   surfaces, the owned listing and continuations whose token was just served.
+   Anywhere else an empty result is a legal answer.
+3. **Never depend on one third party listing.** Any of them can be delisted, so it
+   goes into a pool. `listedAmong` and `firstServed` in
+   `e2e/anchors.ts` skip a listing that answers `NotFoundError` and fail only
+   when the whole pool is exhausted. Issue #215 came from two tests that each
+   named one third party app: its publisher removed it, the scraper correctly
+   threw `NotFoundError`, and the daily run was red until the pin went away.
+   About 4% of 437 listings sampled in October 2026 were gone eleven weeks later.
+4. **Optional fields are filled somewhere, never everywhere.** See "Optional
+   field presence".
+5. **Take the expectation from the same run.** Compare a continuation with the
+   first page it continued from, a search item with its own listing, a short
+   permission list with the detailed one.
 
-Two further kinds are deliberate exceptions that do detect external change, so
-each one has to be registered in this runbook before it is written:
+Within those rules an assertion is one of four kinds:
 
-5. **Controlled anchor.** A listing this repository's maintainer owns, such as
-   `com.adex77.WhereAmI` or the `Adex77` developer id. A change there is a
-   deliberate change by the person reading the failure, not a surprise. Prefer
-   this over any pool whenever an owned listing can carry the state.
-6. **Regime tripwire and maintained anchor pool.** A documented probe of
-   Google's serving behaviour, listed under "Serving regime tripwires", or a pool
-   that guards a state no owned listing can reach, listed under "Maintained
-   anchor pools". These fail on purpose when Google changes, and their failure
-   messages have to name the maintenance task rather than read as a parse break.
+- **Shape.** A field exists with the right type, a url resolves to the store
+  origin, an icon is served over https.
+- **Cross-field consistency.** Two fields that come from _different_ page nodes
+  agree: `free` against `price` and `currency`, `score` against `scoreText`,
+  `installs` against `minInstalls`. These are the sharpest detectors in the
+  suite, because a drifted path breaks the agreement immediately while catalogue
+  movement never does. Agreement is an invariant only where the page derives one
+  field from the other. Two quantities Google computes separately are not in a
+  subset relation even when one reads as a subset of the other in every sample:
+  issue #175 came from requiring the review count to stay at or below the rating
+  count.
+- **Cross-surface agreement.** The same app read through two surfaces in one run
+  carries the same title, developer and offer.
+- **Immutable fact.** A release date already in the past on the owned listing, a
+  category id that is part of the taxonomy constant.
 
-Outside those two registered exceptions, never assert third-party catalogue
-state. Concretely, do not pin how many apps Google recommends for a listing,
-how many apps a developer publishes, whether a specific app currently has zero
-reviews or zero ratings, whether a category is currently empty, whether a game
-is still in preregistration, where an app ranks for a search term, or whether a
-class of item is currently served inside a Google served set: an unrated legacy
-review behind the watch filter, a tablet review inside a recent date window, a
-shared data entry that declares a purpose, or any review at all behind a device
-or score filter. Issue #161 came from the first of those: the parser accepted
-every review Google served, and the run failed because Google served a watch
-window without one of its 2011 era unrated reviews, which it served again an
-hour later. Issue #169 came from the last: the Maps watch stream served nothing
-for three attempts over thirty seconds and 2802 reviews three hours later, and
-Spotify's watch stream flipped the same way within minutes. A filtered stream
-is a Google served subset, so its emptiness is served state even on a flagship;
-take the anchor for a filtered probe from `findReviewFilterAnchor` in
-`e2e/reviewAnchors.ts` instead of naming an app. Assert the invariant that holds
-in either state and let the test follow the catalogue.
-
-When a state still deserves live coverage, branch on what the page actually
-reports instead of assuming a state:
+Concretely, do not pin whether a specific third party app exists, has reviews,
+is in preregistration or ranks for a term, how many apps Google recommends or a
+developer publishes, whether a category is empty, or whether a class of item is
+currently served inside a Google served set. Issue #161 required an unrated
+legacy review behind the watch filter and issue #169 required any review at all
+behind a device filter; both were served again within hours. When a state still
+deserves live coverage, assert the contract on whatever is served and report the
+state with vitest's `annotate`:
 
 ```ts
-if (listing.ratings === undefined) {
-  expect(page.data).toEqual([]);
-}
-expectReviewsContract(page.data, label);
-await annotate(`${label}: ${page.data.length.toString()} reviews`, 'notice');
+expectReviewsContract(data, appId, label);
+const unrated = data.some((review) => review.score === 0);
+await annotate(`${appId} serves ${unrated ? 'some' : 'no'} unrated legacy review`, 'notice');
 ```
 
-A rating does not imply a written review, so the rated branch asserts the
-contract on whatever Google serves and reports the count instead of requiring
-one.
-
-Report which branch ran with vitest's `annotate` so a reader of the run can see
-that coverage moved, without the run failing over it.
+Two kinds of anchor may be named alone. The owned listing `com.adex77.WhereAmI`
+changes only when the person reading the failure changes it, so prefer it
+whenever it can carry the state. The flagship constants in `e2e/anchors.ts`
+(`TRANSLATE`, `WHATSAPP`, `INSTAGRAM` and the Google developer id) stand in for a
+busy app with a long review stream. Losing one of those would be news, and one
+constant moves every test that uses it. No other listing may fail a run alone.
 
 ### Counting rules
 
-Counts are where catalogue state sneaks back in, so they get their own rules.
-Issue #116 came from a suite that demanded a hundred apps from Google's own
-developer page. Measured on 2026-09-10, two consecutive calls returned 94 and
-then 95 apps, with different sets and 84 of 94 positions reordered, so no fixed
-number could ever have been right. Issue #119 repeated it on a top chart: the
-suite pinned TOP_FREE APPLICATION at 200 apps and on 2026-09-17 Google served
-199, three calls in a row, while GAME_TRIVIA, recorded at 162 a week earlier,
-filled to 200.
+Counts never detect a parse break. Item extraction is all or nothing: a
+malformed item throws a `SpecError`, and every path that skips data on purpose
+reports it through `onDegradation` or `onIntegrityEvent`. A drifted path shows
+up as an error, an event, an empty result or an empty field, never as a few
+items fewer. The one known exception is `screenshots`, which drops a node it
+cannot read without an event; a fixed count could not tell that from a publisher
+removing a picture. What a count does detect is Google resizing a page, which
+the parser survives: issue #116 pinned a hundred apps on a developer page and
+issue #119 pinned 200 on a top chart that served 199.
 
-Count floors never detect a parse break. Every item extractor is all or
-nothing: a malformed item throws a `SpecError`, and every path that skips data
-on purpose reports it through `onDegradation` or `onIntegrityEvent`. A drifted
-path therefore shows up as an error, an event, or an empty array, never as a few
-items fewer. The one surface that can lose part of its result silently is
-`permissions`, whose common and other sections resolve independently, and that
-is guarded by requiring both sections on the owned `com.adex77.WhereAmI`
-listing rather than by a count. The group name of each entry is read leniently
-(an unreadable name becomes an empty string), so the live suite also requires a
-non empty `group` on every entry. A live count assertion may only take one of
-these shapes:
+What a count was once used to prove is proven by identity instead:
 
-1. **Non empty.** `count > 0` on an unfiltered primary surface (a flagship's
-   first review page, a chart, a search, a developer page, the report sections
-   of the primary anchor) or on an owned listing, where emptiness is the
-   symptom of a path that drifted onto nothing. A filtered or secondary review
-   stream of a third party app is served state even when it is non empty today
-   (issue #169), so its anchor comes from `findReviewFilterAnchor` and nothing
-   downstream requires it to be non empty. A test that needs two items to mean
-   anything, such as an ordering check, may require two.
-2. **Requested ceiling.** `count <= num`. `num` is forwarded or sliced by this
-   library, so returning more than was asked is a real break.
-   `expectRequestedCountContract` asserts both this and the non empty shape.
-3. **Proven equality.** `count === num` only when the same run proves more than
-   `num` items exist: an anchor fetched first served more than `num`, or served a
-   continuation token and `num` sits one item past it.
-4. **Relational.** A count measured against another count from the same run,
-   such as an aggregate against the first page it continued from, or an overlap
-   against the size of the page it was taken from.
-5. **Library constants and controlled anchors.** A cap this library imposes
-   (`SIMILAR_MAX_APPS`, the five suggestion cap), the taxonomy constant behind
-   `categories()`, and exhaustion probes on owned listings.
+- **A continuation was followed.** `splitAtFirstPage` splits the result by the
+  ids of the first page of the same run, requires that page whole and in order, and
+  requires something past it.
+- **Nothing was repeated.** The same helper rejects an id that is served twice, and a
+  stream equals the list read from the same pages.
+- **A result without a token is whole.** The ids equal those of its only page.
+- **A filter reached Google.** Every review carries the requested score, a paid
+  search holds an app that costs something, and a device stream shares no review with
+  the mobile stream of the same app.
 
-Everything else is catalogue state: a floor such as "more than ten results", a
-ceiling such as "at most forty on the first page", or an equality such as "the
-chart holds 200 apps". None of them is allowed, whatever the measured margin.
+For search, similar and developer the anchor and the call under test have to read
+the same first page, because Google can serve one cluster with a token on one
+request and without it on the next (issue #197). Build both on one
+`memoizingResolveClient()`.
 
-Request counts are counts too. The library issues `ceil(num / pageSize)`
-requests only while Google fills every sized page; a short page makes it follow
-the token once more, so `requests === 1` and `requests === 3` pin the page fill
-rather than the code. Two shapes keep what a request count can prove:
-
-1. **Sized floor.** `requests >= ceil(count / pageSize)` through
-   `expectSizedRequestFloor`, where `count` is what the call returned. No single
-   request may serve more than `pageSize` items, so the bound holds whether the
-   stream filled `num` or ran out before it. A page size that never reached
-   Google serves the library's fallback page size (150 for a manual page, 4500
-   for a `num` read), covers the count in fewer requests, and fails the bound,
-   while a short page only adds requests.
-
-2. **Stop after the first item.** An iterator that must not prefetch is proven
-   lazy by breaking after the first yielded item and requiring one request,
-   which holds for any non empty page.
-
-The offline suite proves that the request body carries the size, so a live
-test never needs an exact request count for that. The one exact request count
-left in the suite sits on the owned `com.adex77.WhereAmI` exhaustion probe,
-which rule 5 above allows: its whole catalogue fits one page by the
-maintainer's own choice.
-
-"A continuation was followed" is expressed against the first page of the same
-surface, never against a constant. Fetch that page with
-`fetchDeveloperFirstPage`, `fetchSearchFirstPage` or `fetchSimilarFirstPage`, or
-read a `paginate: true` reviews page through `reviewsAnchor`, then hand it to
-`expectContinuationContract`, which requires the aggregate to stay within the
-requested limit and to exceed the page it continued from. A probe whose first page stops carrying a token fails with a
-message naming the re-anchor task, because that is a serving regime change and
-not a parse break.
-
-Whether one third party listing serves a continuation token is served state, so
-a continuation probe never names a single third party app or term as its
-anchor. Search takes its anchor from `findSearchContinuationAnchor`, a filtered
-review stream from `findReviewFilterAnchor`, and a similar cluster from
-`findSimilarContinuationAnchor`; each walks a maintained pool and fails only
-when no anchor serves a token. For search and similar the anchor and the
-library call under test also have to read the same first page, because Google
-can serve one cluster with a token on one request and without it on the next:
-build both on one `memoizingResolveClient()` so the aggregate is measured
-against the page it actually continued from.
-
-Three shapes follow from those rules and are worth copying. `num` equal to the
-live first page count must return exactly that page, and `num` one past it must
-return exactly one more item, which pins the slice at the sharpest place there
-is, the cluster boundary. For a single request surface such as `list`, request
-far past the depth first, then request half of what that run served and require
-exactly that many, which proves `num` reaches Google without naming a depth.
-Every number derives from the same run, so they hold whether the catalogue grows
-or shrinks.
-
-Exact slicing beyond the boundary belongs offline, where it is deterministic:
-`src/features/developer/developer.test.ts` already proves `num` 13 across a
-recorded continuation and `num` 5 when the first page satisfies it.
+The similar and suggestion caps and the number of requests an iterator issues are
+properties of this library, so the offline suite proves them deterministically.
+It also proves that `num` and `pageSize` are written into the request. Whether
+Google still honours the size it is sent is a known gap: only a count could show
+it, and a page of another size parses correctly.
 
 ### Shared invariants
 
-`e2e/contracts.ts` holds the invariant helpers. Reach for them before writing a
-bespoke loop of assertions, and add to them when a new cross-field agreement
-turns up:
+Reach for these helpers before writing a bespoke loop of assertions, and add to
+them when a new agreement turns up.
 
-- `expectAppItemContract` and `expectAppItemsContract` for search, list, similar
-  and developer items.
+In `e2e/contracts.ts`:
+
+- `expectAppItemsContract` for search, list, similar and developer items.
 - `expectListingContract` for a full `app()` result, which composes the offer,
-  offer node, rating, histogram, installs, purchase and release state
-  invariants.
-- `expectReviewContract` and `expectReviewsContract` for review pages.
-- `expectRequestedCountContract` for any result requested with a `num`.
-- `expectSizedRequestFloor` for a request counter measured against `num` and
-  `pageSize`.
-- `expectTaxonomyMembership` for a listing's `genreId` and category ids, which
-  are immutable facts of the taxonomy constant rather than a publisher's current
-  category.
-- `expectContinuationContract` for a paginated aggregate measured against the
-  first page it continued from.
-- `findReviewFilterAnchor` in `e2e/reviewAnchors.ts` for any review probe that
-  carries a `device` or `score` filter. It walks `REVIEW_FILTER_ANCHORS` and
-  returns the first app whose filtered first page serves reviews and a
-  continuation token, so the probe never requires a single third party app to
-  serve a filtered stream.
-- `expectSearchListingAgreement` for a search item measured against the same
-  app's listing, which catches drift on either surface.
-- `expectOfferAgreement` for a cluster item measured against the same app's
-  listing within one run. `expectListingOffersAgree` in `e2e/helpers.ts` samples
-  priced items first, then free ones, and requires an item priced above zero in
-  that sample, so a surface that reads the price from anything but the offer
-  micros cannot pass on free apps or sales to zero alone.
-- `expectFieldFilledSomewhere` and `expectFieldFilledOnEachPageShape` in
-  `e2e/fieldPresence.ts` for the optional fields of a result set, which must be
-  filled on at least one item of every page shape the set contains. See
-  "Optional field presence".
+  offer node, rating, installs, purchase and discount invariants.
+- `expectHistogramTracksRatings` for flagship listings only.
+- `expectReviewsContract`, `expectPermissionsContract` and
+  `expectSafetyReportContract` for the report surfaces.
+- `expectTaxonomyMembership` for a listing's `genreId` and category ids.
+- `expectServed` for a surface where empty means drift.
+- `splitAtFirstPage` for an aggregate that crossed a page boundary.
+- `expectListingAgreement` and `expectOfferAgreement` for an item measured
+  against the same app's listing.
+
+In `e2e/helpers.ts`:
+
+- `listedApps` and `findPaidApp` for `app()` results read through a pool.
+- `expectListingOffersAgree` samples priced items first, then free ones, and
+  requires an item priced above zero in that sample, so a surface that reads the
+  price from anything but the offer micros cannot pass on free apps alone.
+- `expectDeveloperIdAgreesWithApp` for the developer link of a continuation item.
 
 The offer fields deserve their own note, because they are the one place where
 absence carries meaning. `price`, `currency` and `priceText` are three sibling
@@ -375,16 +277,11 @@ from an offerless listing; call `app()` when that distinction matters.
 Two tolerances in the suite are measured, not guessed, and both sit between
 fields the page derives from one another:
 
-- The histogram tracks the rating count to within `max(10, 10% of ratings)`.
-  The histogram total always sat at or below the rating count, and the gap
-  ratio grows as listings shrink: measured on 2026-09-17 across 35 listings it
-  was under 0.01% above a million ratings, 1.07% at 3556, 1.63% at 7723 and
-  5.1% at 39, where the floor of ten takes over, and on 2026-10-29 across 150
-  rated listings the worst gaps were 2 of 13, 1 of 7 and 3 of 26, all inside
-  the floor. The earlier 1% figure came from flagship listings only. The
-  review count is not part of this tolerance in any direction: it is a count
-  Google computes on its own and it exceeded the rating count on
-  `com.tencent.mhadv` (issue #175).
+- The histogram tracks the rating count to within 10% on the flagships. The
+  buckets and the count are one identity read at two moments, and the tolerance
+  absorbs the lag. Measured on 2026-09-17 the gap was under 0.01% above a million
+  ratings. It grows as listings shrink (2 of 13, 3 of 26), so a small listing is
+  never measured.
 - `scoreText` is the score rounded to one decimal, so it agrees to within 0.051
   once the locale decimal comma is normalized.
 
@@ -396,83 +293,43 @@ check accepts any Unicode decimal digit, because the Arabic storefront serves
 `‏١٢٫٩٩ ج.م.‏ - ‏١٢٬٢٤٩٫٩٩ ج.م.‏ لكل عنصر` and the Japanese one serves
 `￥50～￥57,800/アイテム`.
 
-Re-measure with a scratch probe before moving either of them.
+Re-measure with a scratch probe before moving any of them.
 
 ### Maintained anchor pools
 
-A state that needs a live true branch belongs on a controlled anchor whenever an
-owned listing can reach it. `com.adex77.WhereAmI` carries `adSupported`,
-`offersIAP`, and every optional media field (`video`, `videoImage`, `IAPRange`,
-`released`, `contentRatingDescription`, `recentChanges`), so those gates sit on
-it directly rather than on a pool of third-party apps.
+A pool guards a state that only Google or a publisher decides. It fails when no
+entry carries the state, and the message names both possible causes: the path
+drifted, or the pool needs new entries. Probe a few well known candidates with
+the library first. If one of them carries the state, replace the stale entries
+and commit as `test(e2e): re-anchor the <name> pool`. If none does, treat it as a
+drift. Never delete a pool assertion, since it is the only live gate on its path.
 
-Three states have no owned anchor, because Google decides them and none can be
-arranged for a maintainer's own app:
+| Pool                                                  | File                         | State at least one entry carries                          |
+| ----------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
+| `PAID_APPS`                                           | `e2e/anchors.ts`             | costs something on the `us`, `de` and `jp` storefronts    |
+| `NUMERIC_DEVELOPER_ANCHORS`, `NAME_DEVELOPER_ANCHORS` | `e2e/developerAnchors.ts`    | developer page with a continuation token                  |
+| `PAID_DEVELOPER_ANCHORS`                              | `e2e/developerAnchors.ts`    | the same, with paid apps past the first page              |
+| `SEARCH_CONTINUATION_ANCHORS`                         | `e2e/searchAnchors.ts`       | search with a continuation token                          |
+| `SIMILAR_CONTINUATION_ANCHORS`                        | `e2e/similarAnchors.ts`      | similar cluster with a continuation token                 |
+| `PAID_SIMILAR_CONTINUATION_ANCHORS`                   | `e2e/similarAnchors.ts`      | the same, with a paid app past the first page on `de`     |
+| `REVIEW_FILTER_ANCHORS`                               | `e2e/reviewAnchors.ts`       | filtered review page with a token, per device and score   |
+| `EXACT_MATCH_CARD_CANDIDATES`                         | `e2e/search.e2e.test.ts`     | exact match card for its package id                       |
+| `PLAY_PASS_CANDIDATES`                                | `e2e/edgeCases.e2e.test.ts`  | included in Play Pass                                     |
+| `REGION_RESTRICTED_ANCHORS`                           | `e2e/edgeCases.e2e.test.ts`  | sold on its home storefront and withheld abroad           |
+| `ID_SHAPES`                                           | `e2e/appId.e2e.test.ts`      | app with that id shape that has reviews                   |
+| `STOREFRONT_TERMS`                                    | `e2e/suggest.e2e.test.ts`    | prefix that completes on its storefront                   |
+| `STOREFRONT_SENSITIVE_ANCHORS`                        | `e2e/datasafety.e2e.test.ts` | data safety practices that differ between two storefronts |
 
-- `EXACT_MATCH_CARD_CANDIDATES` in `e2e/search.e2e.test.ts` must keep one
-  package id whose search serves an exact match card. It is registered under
-  "Serving regime tripwires" above, where its re-anchoring task is written out.
-- `PLAY_PASS_CANDIDATES` in `e2e/edgeCases.e2e.test.ts` must keep one title in
-  Play Pass. It runs against four titles and fails only when all four have left,
-  which is the only live gate on the `[1, 2, 62]` path.
-- `PAID_CATALOGUE_DEV_ID` in `e2e/developer.e2e.test.ts`, the German cluster of
-  the first `PAID_SIMILAR_CONTINUATION_ANCHORS` entry that serves a token and
-  the German paid search continuation in `e2e/search.e2e.test.ts` must each
-  keep serving a priced item past the first page, because
-  `expectListingOffersAgree` can only prove that a continuation price was read
-  from the offer micros on an item that costs something. Its failure message
-  ends in "re-anchor the paid sample". Measured on 2026-11-12,
-  `PAID_CATALOGUE_DEV_ID` published 110 apps, every one of them paid, on both
-  the `de` and `sa` storefronts.
-- `SIMILAR_CONTINUATION_ANCHORS` and `PAID_SIMILAR_CONTINUATION_ANCHORS` in
-  `e2e/similarAnchors.ts` must each keep one listing whose similar cluster
-  serves a continuation token on its first page. See "Similar continuation
-  pool" below.
-- `REVIEW_FILTER_ANCHORS` in `e2e/reviewAnchors.ts` must keep one phone first
-  listing whose review stream serves a page with a continuation token behind
-  every device filter and behind a score filter. `findReviewFilterAnchor` walks
-  the pool and fails only when no anchor serves both reviews and a token: every
-  filtered page empty means Google changed the filter regime and the `device`
-  and `score` options return nothing for everyone, while reviews without a token
-  on every anchor means the filtered streams shrank below one page, so the pool
-  needs larger listings. The message names the filter it tried so the two states
-  can be told apart from the page sizes. Measured on 2026-10-23, `com.whatsapp`,
-  `com.google.android.youtube`, `com.netflix.mediaclient` and
-  `com.facebook.katana` each served 40 reviews with a token for tablet, watch,
-  Chromebook and TV, and `com.whatsapp` served 20 one star reviews with a token
-  on every sort and a five star page of 5 with a token; Maps, Strava and Google
-  Fit were left out because their TV streams are shorter than one page.
-  Re-anchor as
-  `test(e2e): re-anchor the review filter pool`.
-- The data safety suite carries four single listing anchors whose state Google
-  or the publisher decides: Instagram declaring shared data, YouTube Kids
-  serving a linked security practice description, VK offered on the `us`
-  storefront and withheld on `de`, and PhonePe gaining the UPI practice on the
-  `in` storefront. Each failure message ends in "re-anchor the ... anchor".
-- `REGION_RESTRICTED` in `e2e/edgeCases.e2e.test.ts` must stay sold on
-  `REGION_RESTRICTED_HOME` and withheld on `REGION_RESTRICTED_ABSENT`. It is
-  the only live gate on the false branch of `[1, 2, 18, 0]`, which both
-  `app().available` and `availability` read. Measured on 2026-11-18,
-  `com.google.android.apps.nbu.paisa.user` read `available: false` on `us` and
-  `true` on `in`, and `com.venmo` read `available: false` on `pl`, `gb` and
-  `de` and `true` on `us`, so Venmo is the replacement if Google Pay launches
-  in the US: set the three constants together to `com.venmo`, `us` and `pl`,
-  since the two storefronts must differ. The failure message ends in
-  "re-anchor the region restricted anchor"; re-anchor as
-  `test(e2e): re-anchor the region restricted anchor`.
+`SPARSE_LISTINGS` and `PREREGISTRATION_CANDIDATES` in
+`e2e/edgeCases.e2e.test.ts` carry no state gate. Listings gain ratings and
+launch, so the suite asserts the contract on each and annotates which ones are
+still in that state. Both branches are covered offline in
+`src/features/app/app.test.ts`.
 
-The play pass failure message says "re-anchor the pool". That is a maintenance
-task, not a
-scraper break: replace the drifted ids with listings that are in the wanted
-state and commit as `test(e2e): re-anchor the play pass pool`. Never delete the
-pool assertion instead, since dropping it leaves `isAvailableInPlayPass` with no
-live coverage of its true branch.
-
-`PREREGISTRATION_CANDIDATES` deliberately carries no such gate. Preregistration
-listings launch, so the suite asserts the state conditional invariants on each
-candidate and annotates how many are still unlaunched. Both branches of the
-parser are covered offline in `src/features/app/app.test.ts`, so a fully
-launched pool costs live coverage but never fails the run.
+`TOKENLESS_SEARCH_TERMS` and `SPARSE_SIMILAR_ANCHORS` carry no gate either. They
+are walked with `findServed`, and a test that needs one skips with a reason on the
+day Google paginates every probed term or no sparse cluster. The token paths
+themselves are gated by the continuation pools above.
 
 Preregistration and the offer node are independent, and conflating them broke
 the scheduled run once already. Measured on 2026-08-28,
@@ -494,47 +351,23 @@ with `app()`, and commit the replacements as
 
 ### Similar continuation pool
 
-A similar cluster is a set Google recommends, so its size and whether its first
-page carries a continuation token are served state. Issue #197 came from
-pinning both on single third party apps. Measured on 2026-11-12,
-`com.tencent.mhadv`, the sparse anchor that had served a first page with a
-token and a second page of 20 apps, served 27 apps and no token three times in
-a row, and the German cluster of `com.mojang.minecraftpe` served 31 apps
-without a token on five requests and 50 apps with a token on a sixth, minutes
-apart. Every tokenless page parsed cleanly and held no token anywhere in its
-HTML, so the parser read exactly what Google served.
+A similar cluster is a set Google recommends, so its size, what it holds and
+whether its first page carries a continuation token are served state. Issue #197
+came from pinning them on single third party apps: measured on 2026-11-12, the
+German cluster of `com.mojang.minecraftpe` served no token on five requests and
+a token on a sixth, minutes apart. Every tokenless page parsed cleanly and held
+no token anywhere in its HTML, so the parser read exactly what Google served.
 
-`findSimilarContinuationAnchor` therefore walks a pool and returns the first
-listing whose first page serves a token, and every similar continuation test
-runs the library on the same `memoizingResolveClient()` that surfaced the
-anchor, so a cluster that flips between two requests cannot split the anchor
-from the result. `SIMILAR_CONTINUATION_ANCHORS` holds four flagships
-(`com.google.android.apps.translate`, `com.whatsapp`, `com.spotify.music`,
-`com.duolingo`), each serving 50 apps and a token on the `us` storefront on
-2026-11-12. `PAID_SIMILAR_CONTINUATION_ANCHORS` holds four paid games for the
-German offer probe: `com.and.games505.TerrariaPaid` and
-`com.ustwo.monumentvalley` served 32 priced items past the first page,
-`com.robtopx.geometryjump` 11, and `com.mojang.minecraftpe` 3 on the requests
-that carried a token.
-
-`SPARSE_SIMILAR_ANCHORS` holds clusters that ended below `SIMILAR_MAX_APPS`
-after a continuation, which is the only live route onto a final page with a
-null token node: `com.innersloth.spacemafia` ended at 75 apps,
-`com.robtopx.geometryjump` at 78 and `com.nianticlabs.pokemongo` at 91, and
-`com.tencent.mhadv` stays first in the pool for the day its cluster grows back.
-Where a cluster ends is served state too, so the sparse probe annotates what
-the token node of the continuation page held and never asserts it. The
-`similar-continuation` fixture recorder walks the same pool and records the
-first cluster that ends on a null token node. Both walks skip a pool entry
-whose listing or cluster link answers 404, so one shrunken or delisted listing
-cannot fail the probe or abort `pnpm fixtures:update`.
-`test/fixtures/similar/mhadv-continuation-last.txt` keeps the name of the
-listing it was first recorded from, and the offline tests pin its 20 apps and
-the `DHGAMES` developer link, so update them together with any fresh recording.
-
-The tokenless branch is covered on the owned `com.adex77.WhereAmI` listing: a
-first page without a token must be the whole result, compared by app id against
-the first page of the same run.
+`SPARSE_SIMILAR_ANCHORS` holds clusters that have ended after one continuation,
+which is the only live route onto a final page with a null token node. Where a
+cluster ends is served state too, so the sparse probe annotates what the token
+node held and never asserts it. The `similar-continuation` fixture recorder walks
+the same pool and records the first cluster that ends on a null token node, and
+skips a listing that answers 404, so one delisted app cannot abort
+`pnpm fixtures:update`. `test/fixtures/similar/mhadv-continuation-last.txt` keeps
+the name of the listing it was first recorded from, and the offline tests pin its
+20 apps and the `DHGAMES` developer link, so update them together with any fresh
+recording.
 
 When the pool fails because no anchor serves a token:
 
@@ -552,66 +385,23 @@ When the pool fails because no anchor serves a token:
 
 ## Serving regime tripwires
 
-Three e2e tests pin the current Google Play serving regime instead of the code:
+Two pools in the search suite fail when Google changes what it serves rather than
+where it serves it.
 
-- `confirms google still serves an exact match card for a package id search` in
-  `e2e/search.e2e.test.ts`
-- `confirms google still serves a search continuation token for a short term` in
-  `e2e/search.e2e.test.ts`
-- `confirms the numeric first page still requires a continuation` in
-  `e2e/developer.e2e.test.ts`
-
-The exact match tripwire is the only live gate on the card path. The card is
-parsed by `exactMatchSpecs`, which shares no path with the ordinary result
-specs, and four of its fields have a single source each in the page, so a
-drift there deletes the top result silently. On the first result page
-`developerId` is produced by `exactMatchSpecs` alone (continuation results read
-it from the cluster item link), so a first result carrying one proves the card
-path ran rather than the list happening to rank the app first. No owned listing
-can carry this state: measured on 2026-09-11, a package id search for
+The exact match pool is the only live gate on the card path. The card is parsed
+by `exactMatchSpecs`, which shares no path with the ordinary result specs, and
+four of its fields have a single source each in the page, so a drift there
+deletes the top result silently. On the first result page `developerId` is
+produced by `exactMatchSpecs` alone (continuation results read it from the
+cluster item link), so a first result carrying one proves the card path ran
+rather than the list happening to rank the app first. No owned listing can carry
+this state: measured on 2026-09-11, a package id search for
 `com.adex77.WhereAmI` serves a list and no card in both the `us` and `pl`
-storefronts, so `EXACT_MATCH_CARD_CANDIDATES` is a maintained pool under the
-rules above and fails only when every anchor has lost its card. Re-anchor the
-pool against package ids Google still serves a card for and commit as
-`test(e2e): re-anchor the exact match pool`. Never delete the assertion
-instead, since dropping it leaves the card path with no live coverage at all.
-
-No page size or chart depth is pinned as a constant, because a size that is
-asserted fails the day Google resizes a page that the parser still reads
-correctly. Every size the suite needs is read live. Measured for reference only:
-on 2026-09-10 the numeric developer first page served 10 apps and a token, the
-similar cluster's first page 50 apps and a token, an English search first page
-30 results for "geography quiz" and 20 for "panda", and a reviews page 150
-reviews. On 2026-10-02 a search first page carried a continuation token for the
-single character terms and digits (50 apps) and for a minority of app names
-(an exact match card plus 21 or 22 apps, among them "minecraft", "gmail" and
-"reddit"), and for none of 89 randomly drawn app titles. The continuation
-served 100 apps per request and ended at 180 to 250 apps in total, a count that
-moved between runs, so only the first page of the same run is ever a reference.
-On 2026-09-17 TOP_FREE APPLICATION served 199 apps at `num` 250 and
-500, GAME_TRIVIA 200, and every chart honoured a smaller `num` exactly. On 2026-09-22 the
-reviews RPC honoured every page size from 1 to 4500 exactly, served an empty payload with no
-token for 4501 and above, applied the score filter on all three sorts and the device filter
-for the four exposed device ids across two pages, and treated a continuation token as a
-position cursor independent of the filters and page size that minted it.
-
-A tripwire failure means Google changed the serving regime, not that the code
-broke. Re-port the affected contract before touching the assertion.
-
-Two of the three tripwires live in `e2e/search.e2e.test.ts` and fail for
-unrelated reasons. The continuation token one is answered by the procedure
-below. The exact match card one is answered by re-anchoring the pool as
-described above it.
+storefronts.
 
 Search pagination is opportunistic. Google serves a continuation token only for
-some terms, so `SEARCH_CONTINUATION_ANCHORS` in `e2e/searchAnchors.ts` is a
-maintained pool: the tripwire fails only when no anchor serves a token, and the
-continuation tests take the first anchor that does. Every other assertion about
-the continuation is relational (the aggregate stays within `num`, exceeds the
-first page of the same run, repeats no app).
-
-When the search continuation token tripwire fires because no anchor serves a
-token:
+some terms, so `findSearchContinuationAnchor` walks
+`SEARCH_CONTINUATION_ANCHORS` and fails only when no term serves one:
 
 1. Probe a few single character terms and app names with `fetchSearchFirstPage`
    and read `page.token`. If any of them still serves one, replace the pool in
@@ -624,15 +414,27 @@ token:
    2026 only `teXCtc` fired and it returns related-search chips, not apps.
 3. Do not touch the continuation tests until step 1 or 2 has decided whether the
    regime changed. A continuation that is still served but fails to parse shows
-   up as a `cluster-page-parse` degradation event with the continuation tests
-   red and the tripwire green. Search continuation items use the cluster item
-   shape (`src/core/clusterItem.ts`), the same one `similar` and `developer`
-   read, so diff a fresh recorded continuation
+   up as a `cluster-page-parse` degradation event instead of an exhausted pool.
+   Search continuation items use the cluster item shape
+   (`src/core/clusterItem.ts`), the same one `similar` and `developer` read, so
+   diff a fresh recorded continuation
    (`pnpm fixtures:update search-continuation`) against
    `test/fixtures/search/fl-studio-mobile-continuation.txt`.
 
-Never satisfy a tripwire by weakening it: thresholds fall under hard rule 11,
-so the fix is always a re-port of the contract, never a threshold tweak.
+Page sizes are recorded here for reference only and asserted nowhere. On
+2026-09-10 the numeric developer first page served 10 apps and a token, the
+similar cluster's first page 50 apps and a token, an English search first page
+30 results for "geography quiz" and 20 for "panda", and a reviews page 150
+reviews. On 2026-10-02 a search first page carried a continuation token for the
+single character terms and digits and for a minority of app names, and for none
+of 89 randomly drawn app titles. On 2026-09-22 the reviews RPC honoured every
+page size from 1 to 4500 exactly, served an empty payload with no token for 4501
+and above, applied the score filter on all three sorts and the device filter for
+the four exposed device ids across two pages, and treated a continuation token as
+a position cursor independent of the filters and page size that minted it.
+
+Never answer a failure here by weakening the assertion (hard rule 11): re-anchor
+the pool, or port the changed contract again.
 
 ## Optional field presence
 
@@ -642,12 +444,14 @@ produces a green run with hollow data instead of a `SpecError`. The live
 suites guard that through `expectFieldFilledSomewhere`, which requires each
 listed field to be filled on at least one item of the result set, and
 `expectFieldFilledOnEachPageShape`, which runs the same check on the first page and
-on the continuation of an aggregate that crossed a cluster boundary. Those are
-the two signatures a drift has: a moved path fills nothing on any item, and a
-continuation shape that broke fills nothing past the first page. How many
-items fill a field is catalogue state (a chess search filled `score` on 23 of
-30 results on 2026-10-29, a top chart on 100 of 100), so no suite asserts a
-fill ratio.
+on the continuation that `splitAtFirstPage` returned. An empty array counts as
+unfilled. Those are the two signatures a drift has: a moved path fills nothing on
+any item, and a continuation shape that broke fills nothing past the first page.
+How many items fill a field is catalogue state, so no suite asserts a fill ratio.
+
+For `app()` and `dataSafety` the set is a basket of listings. No single listing
+has to fill every field: the owned listing carries most of them, and the others
+cover what it lacks.
 
 A failing gate names the page shape in its label, and that label is the
 triage:

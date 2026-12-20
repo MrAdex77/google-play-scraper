@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { createClient, memoized } from '../src/index.ts';
+import { TRANSLATE } from './anchors.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
-const TRANSLATE = 'com.google.android.apps.translate';
 const QUEUE_DEPTH = 4;
 const THROTTLE_WINDOW_MS = 1000;
 const ABORT_AFTER_MS = 200;
@@ -14,11 +15,8 @@ liveDescribe('createClient live contract', () => {
     expect(details.title.length).toBeGreaterThan(0);
 
     const results = await liveClient.search({ term: 'where am i', num: 5 });
-    expect(results.length).toBeGreaterThan(0);
-    for (const item of results) {
-      expect(item.appId.length).toBeGreaterThan(0);
-      expect(new URL(item.url).origin).toBe('https://play.google.com');
-    }
+    expectServed(results, 'shared client search');
+    expectAppItemsContract(results, 'shared client search');
   });
 
   it('applies the client country default to app requests', async () => {

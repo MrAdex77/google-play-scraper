@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { categories, category } from '../src/index.ts';
+import { expectAppItemsContract, expectServed } from './contracts.ts';
 import { liveClient, liveDescribe } from './helpers.ts';
 
 liveDescribe('categories live contract', () => {
@@ -18,10 +19,9 @@ liveDescribe('categories live contract', () => {
       const items = await liveClient.list({
         collection: 'TOP_FREE',
         category: cat,
-        num: 3,
       });
-      expect(items.length).toBeGreaterThan(0);
-      expect(items[0]!.appId.length).toBeGreaterThan(0);
+      expectServed(items, `${cat} chart`);
+      expectAppItemsContract(items, `${cat} chart`);
     }
   });
 });

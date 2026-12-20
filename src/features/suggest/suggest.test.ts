@@ -90,6 +90,16 @@ describe('suggest', () => {
     ).rejects.toBeInstanceOf(ParseError);
   });
 
+  it('sends the term the caller asked for', async () => {
+    const { fetchImpl, bodies } = recordingFetch(pandFixture);
+
+    await suggest({ term: 'weather', requestOptions: { fetchImpl } });
+
+    expect(bodies.map((body) => decodeURIComponent(body))).toEqual([
+      expect.stringContaining('weather'),
+    ]);
+  });
+
   it('posts a body that decodes back to the expected payload', async () => {
     const { fetchImpl, bodies } = recordingFetch(pandFixture);
 

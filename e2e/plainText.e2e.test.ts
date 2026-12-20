@@ -1,173 +1,93 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, it, vi } from 'vitest';
 import { plainText } from '../src/core/htmlText.ts';
 import { app } from '../src/features/app/app.ts';
-import { createSearch } from '../src/features/search/search.ts';
-import type { AppItem } from '../src/index.ts';
-import {
-  expectConvertedOnce,
-  expectConvertedSummaries,
-  expectHtmlSummaries,
-} from '../test/helpers/plainText.ts';
-import { expectListingContract } from './contracts.ts';
-import { liveClient, liveDescribe, memoizingResolveClient } from './helpers.ts';
+import { createSearch, narrowSearch } from '../src/features/search/search.ts';
+import { expectConvertedOnce, expectConvertedSummaries } from '../test/helpers/plainText.ts';
+import { GOOGLE_DEV_ID, TRANSLATE } from './anchors.ts';
+import { expectAppItemsContract, expectListingContract, splitAtFirstPage } from './contracts.ts';
+import { listedApps, liveClient, liveDescribe, memoizingResolveClient } from './helpers.ts';
 import { findSearchContinuationAnchor } from './searchAnchors.ts';
 
 vi.mock(import('../src/core/htmlText.ts'), { spy: true });
 
 const plainTextSpy = vi.mocked(plainText);
 
-const GOOGLE_DEVELOPER_ID = '5700313618786177705';
-const GOOGLE_DEVELOPER_NAME = 'Google LLC';
-const PREREGISTERED_GAME = 'com.tencent.mhadv';
-const ENTITY_SUMMARY_APPS = [PREREGISTERED_GAME, 'psplay.grill.com', 'org.khankids.android'];
-const MARKUP_CHANGELOG_APPS = ['net.dinglisch.android.taskerm', 'com.robtopx.geometryjump'];
-const PACKAGE_ID_SEARCHES = ['com.spotify.music', 'com.whatsapp'];
-const SEARCH_CONTINUATION_EXTRA = 30;
-const STOREFRONTS = [
-  { lang: 'ja', country: 'jp' },
-  { lang: 'ar', country: 'sa' },
-  { lang: 'de', country: 'de' },
+const MARKUP_LISTINGS = [
+  'com.tencent.mhadv',
+  'psplay.grill.com',
+  'org.khankids.android',
+  'net.dinglisch.android.taskerm',
+  'com.robtopx.geometryjump',
+];
+const CHARTS = [
+  { category: 'GAME_ACTION', lang: 'en', country: 'us' },
+  { category: 'APPLICATION', lang: 'ja', country: 'jp' },
+  { category: 'APPLICATION', lang: 'ar', country: 'sa' },
+  { category: 'APPLICATION', lang: 'de', country: 'de' },
 ] as const;
+const SEARCH_TERMS = ['chess', 'com.spotify.music'] as const;
+const DEVELOPERS = [GOOGLE_DEV_ID, 'Google LLC'] as const;
+const CONTINUED_RESULTS = 60;
 
-function multiLineShare(items: readonly AppItem[]): number {
-  const multiLine = items.filter((item) => item.summary?.includes('\n') === true);
-  return multiLine.length / items.length;
-}
-
-liveDescribe('plain text summaries live contract', () => {
+liveDescribe('plain text live contract', () => {
   beforeEach(() => {
     plainTextSpy.mockClear();
   });
 
-  it('returns plain text summaries for a full action game chart', async ({ annotate }) => {
-    const items = await liveClient.list({
-      category: 'GAME_ACTION',
-      collection: 'TOP_FREE',
-      num: 200,
-    });
+  it.for(CHARTS)('decodes the summaries of the $category chart on $country', async (chart) => {
+    const items = await liveClient.list({ ...chart, collection: 'TOP_FREE' });
 
-    expectConvertedSummaries(plainTextSpy, items, 'action chart');
-    expectHtmlSummaries(items, 'action chart');
-    await annotate(
-      `action chart: ${multiLineShare(items).toFixed(2)} of the summaries span several lines`,
-      'notice',
-    );
+    expectAppItemsContract(items, `${chart.country} chart`);
+    expectConvertedSummaries(plainTextSpy, items, `${chart.country} chart`);
   });
 
-  it('returns plain text summaries for chess search results', async ({ annotate }) => {
-    const results = await liveClient.search({ term: 'chess', num: 30 });
+  it.for(SEARCH_TERMS)('decodes the summaries of a search for %s', async (term) => {
+    const items = await liveClient.search({ term });
 
-    expectConvertedSummaries(plainTextSpy, results, 'chess search');
-    expectHtmlSummaries(results, 'chess search');
-    await annotate(
-      `chess search: ${multiLineShare(results).toFixed(2)} of the summaries span several lines`,
-      'notice',
-    );
+    expectAppItemsContract(items, `${term} search`);
+    expectConvertedSummaries(plainTextSpy, items, `${term} search`);
   });
 
-  it('returns plain text summaries for package id searches', async () => {
-    for (const term of PACKAGE_ID_SEARCHES) {
-      plainTextSpy.mockClear();
-      const results = await liveClient.search({ term, num: 5 });
-
-      expectConvertedSummaries(plainTextSpy, results, `${term} search`);
-    }
-  });
-
-  it('returns plain text summaries past the first search page', async () => {
+  it('decodes the summaries past the first search page', async () => {
     const resolveClient = memoizingResolveClient();
     const { query, page } = await findSearchContinuationAnchor(resolveClient);
+    const label = `${query.term} search`;
     plainTextSpy.mockClear();
 
-    const results = await createSearch(
-      app,
-      resolveClient,
-    )({
+    const items = await narrowSearch(createSearch(app, resolveClient))({
       term: query.term,
-      num: page.apps.length + SEARCH_CONTINUATION_EXTRA,
+      num: page.apps.length + CONTINUED_RESULTS,
     });
 
-    expect(results.length).toBeGreaterThan(page.apps.length);
-    expectConvertedSummaries(
-      plainTextSpy,
-      results.slice(page.apps.length),
-      `${query.term} search continuation`,
-    );
+    const { continuation } = splitAtFirstPage(items, page.apps, label);
+    expectConvertedSummaries(plainTextSpy, continuation, `${label} continuation`);
   });
 
-  it('returns plain text summaries for a preregistered game cluster', async ({ annotate }) => {
-    const items = await liveClient.similar({ appId: PREREGISTERED_GAME });
+  it('decodes the summaries of a similar cluster', async () => {
+    const items = await liveClient.similar({ appId: TRANSLATE });
 
-    expectConvertedSummaries(plainTextSpy, items, 'preregistered cluster');
-    expectHtmlSummaries(items, 'preregistered cluster');
-    await annotate(
-      `${PREREGISTERED_GAME} is recommended alongside ${items.length.toString()} apps`,
-      'notice',
-    );
+    expectAppItemsContract(items, 'similar cluster');
+    expectConvertedSummaries(plainTextSpy, items, 'similar cluster');
   });
 
-  it('returns plain text summaries for a developer catalogue', async () => {
-    const items = await liveClient.developer({ devId: GOOGLE_DEVELOPER_ID, num: 60 });
+  it.for(DEVELOPERS)('decodes the summaries of the %s developer page', async (devId) => {
+    const items = await liveClient.developer({ devId });
 
-    expectConvertedSummaries(plainTextSpy, items, 'numeric developer');
-    expectHtmlSummaries(items, 'numeric developer');
-    expect(items.length).toBeGreaterThan(0);
+    expectAppItemsContract(items, `${devId} developer`);
+    expectConvertedSummaries(plainTextSpy, items, `${devId} developer`);
   });
 
-  it('returns plain text summaries for a name developer catalogue', async () => {
-    const items = await liveClient.developer({ devId: GOOGLE_DEVELOPER_NAME, num: 60 });
+  it('decodes every text field of listings that google serves with markup', async () => {
+    const listings = await listedApps(MARKUP_LISTINGS);
 
-    expectConvertedSummaries(plainTextSpy, items, 'name developer');
-    expectHtmlSummaries(items, 'name developer');
-    expect(items.length).toBeGreaterThan(0);
-  });
-
-  it('returns plain text summaries on non latin storefronts', async () => {
-    for (const { lang, country } of STOREFRONTS) {
-      plainTextSpy.mockClear();
-      const items = await liveClient.list({
-        category: 'APPLICATION',
-        collection: 'TOP_FREE',
-        num: 100,
-        lang,
-        country,
-      });
-
-      expectConvertedSummaries(plainTextSpy, items, `${country} chart`);
-      expectHtmlSummaries(items, `${country} chart`);
+    for (const listing of listings) {
+      expectListingContract(listing, 'markup listing');
     }
-  });
-
-  it('decodes the summary of listings that google serves entity encoded', async () => {
-    for (const appId of ENTITY_SUMMARY_APPS) {
-      plainTextSpy.mockClear();
-      const listing = await liveClient.app({ appId });
-
-      expectListingContract(listing, `entity summary ${appId}`);
-      expectConvertedOnce(plainTextSpy, [listing.summary], `${appId} summary`);
-    }
-  });
-
-  it('returns plain text changelogs that google serves as markup', async () => {
-    for (const appId of MARKUP_CHANGELOG_APPS) {
-      plainTextSpy.mockClear();
-      const listing = await liveClient.app({ appId });
-
-      expectListingContract(listing, `markup changelog ${appId}`);
-      expectConvertedOnce(plainTextSpy, [listing.recentChanges], `${appId} recentChanges`);
-    }
-  });
-
-  it('keeps listings plain text on every storefront', async () => {
-    for (const { lang, country } of STOREFRONTS) {
-      plainTextSpy.mockClear();
-      const listing = await liveClient.app({ appId: PREREGISTERED_GAME, lang, country });
-
-      expectListingContract(listing, `${country} storefront listing`);
+    for (const field of ['description', 'summary', 'recentChanges'] as const) {
       expectConvertedOnce(
         plainTextSpy,
-        [listing.description, listing.summary],
-        `${country} storefront listing`,
+        listings.map((listing) => listing[field]),
+        `markup listing ${field}`,
       );
     }
   });
