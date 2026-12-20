@@ -37,7 +37,6 @@ const BROAD_SEARCHES = [
 ] as const;
 const NONSENSE_TERM = 'zxqwkjhzxqwkjhqpz';
 const MAX_RESULTS = 250;
-const EXACT_MATCH_CARD_POSITIONS = 1;
 const EXACT_MATCH_CARD_CANDIDATES = [
   'com.spotify.music',
   'com.whatsapp',
@@ -59,6 +58,15 @@ async function expectCardTextAgreesWithApp(card: SearchResult): Promise<void> {
   expect(card.description, `${label}: the card description must equal app().description`).toBe(
     listing.description,
   );
+}
+
+async function rowsBelowProvenCard(firstPage: SearchResult[]): Promise<SearchResult[]> {
+  const [first, ...rows] = firstPage;
+  if (first?.summarySource !== 'shortDescription') {
+    return firstPage;
+  }
+  await expectCardTextAgreesWithApp(first);
+  return rows;
 }
 
 interface ContinuedSearch extends PageShapes<SearchResult> {
@@ -221,7 +229,7 @@ liveDescribe('search live contract', () => {
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
     expectSummarySourceOnEachPageShape(label, {
       ...shapes,
-      firstPage: shapes.firstPage.slice(EXACT_MATCH_CARD_POSITIONS),
+      firstPage: await rowsBelowProvenCard(shapes.firstPage),
     });
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
     await annotate(`"${query.term}" anchored the continuation`, 'notice');
