@@ -12,6 +12,7 @@ import {
   expectAppItemsContract,
   expectListingAgreement,
   expectServed,
+  expectSummarySourceOnEachPageShape,
   splitAtFirstPage,
   type PageShapes,
 } from './contracts.ts';
@@ -111,6 +112,7 @@ liveDescribe('developer live contract', () => {
       const label = `${devId} developer`;
 
       expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
+      expectSummarySourceOnEachPageShape(label, shapes);
       await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
       await annotate(`${devId} anchored the continuation`, 'notice');
     },

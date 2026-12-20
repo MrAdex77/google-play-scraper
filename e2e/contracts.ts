@@ -103,6 +103,23 @@ export function expectRatingConsistency(rating: RatingFields, label: string): vo
   ).toBeLessThanOrEqual(SCORE_TEXT_ROUNDING_TOLERANCE);
 }
 
+function expectItemTextContract(item: AppItem, scoped: string): void {
+  expectHtmlTwin(item.description, item.descriptionHTML, `${scoped} description`);
+  expect(
+    item.summarySource === undefined,
+    `${scoped}: summarySource must be present exactly when summary is`,
+  ).toBe(item.summary === undefined);
+  if (item.summarySource !== 'description') {
+    return;
+  }
+  expect(item.description, `${scoped}: a description summary must equal the description`).toBe(
+    item.summary,
+  );
+  expect(item.descriptionHTML, `${scoped}: a description summary markup must equal its twin`).toBe(
+    item.summaryHTML,
+  );
+}
+
 export function expectAppItemContract(item: AppItem, label: string): void {
   const scoped = `${label} ${item.appId}`;
 
@@ -116,6 +133,7 @@ export function expectAppItemContract(item: AppItem, label: string): void {
   );
 
   expectHtmlTwin(item.summary, item.summaryHTML, `${scoped} summary`);
+  expectItemTextContract(item, scoped);
   expectOfferConsistency(item, scoped);
   expectRatingConsistency(item, scoped);
 }
@@ -164,6 +182,20 @@ export function splitAtFirstPage<Item extends Identified>(
   ).toEqual(firstPageIds);
   expectServed(continuation, `${label} continuation`);
   return { firstPage: items.slice(0, boundary), continuation };
+}
+
+export function expectSummarySourceOnEachPageShape(
+  label: string,
+  { firstPage, continuation }: PageShapes<AppItem>,
+): void {
+  expect(
+    firstPage.filter((item) => item.summarySource === 'shortDescription').map(identityOf),
+    `${label}: a first page row summary must be the description`,
+  ).toEqual([]);
+  expect(
+    continuation.filter((item) => item.summarySource === 'description').map(identityOf),
+    `${label}: a continuation item summary must be the short description`,
+  ).toEqual([]);
 }
 
 export function expectListingAgreement(item: AppItem, listing: App, label: string): void {

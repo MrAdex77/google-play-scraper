@@ -18,6 +18,7 @@ import { searchResultSchema, type SearchResult } from './schema.ts';
 import {
   CLUSTER_MAPPINGS,
   EXACT_MATCH_MAPPINGS,
+  exactMatchDescriptionSpecs,
   exactMatchSpecs,
   filterByPrice,
   INITIAL_MAPPINGS,
@@ -105,13 +106,25 @@ function* scanForExactMatchCards(sections: readonly unknown[]): Generator<Scanne
   }
 }
 
+interface ExactMatch {
+  card: unknown;
+  item: Extracted<typeof exactMatchSpecs>;
+}
+
+type CardDescription = Extracted<typeof exactMatchDescriptionSpecs>;
+
+const UNREADABLE_DESCRIPTION: CardDescription = {
+  description: undefined,
+  descriptionHTML: undefined,
+};
+
 function extractExactMatch(
   card: unknown,
   onIntegrityEvent?: OnIntegrityEvent,
-): SearchItem | undefined {
+): ExactMatch | undefined {
   return parseOptionalSection(
     SEARCH_CONTEXT,
-    () => extract(card, exactMatchSpecs, SEARCH_CONTEXT),
+    () => ({ card, item: extract(card, exactMatchSpecs, SEARCH_CONTEXT) }),
     onIntegrityEvent,
   );
 }
@@ -119,7 +132,7 @@ function extractExactMatch(
 function reportUnusableCard(
   card: unknown,
   onIntegrityEvent?: OnIntegrityEvent,
-): SearchItem | undefined {
+): ExactMatch | undefined {
   if (card === undefined || card === null) {
     return undefined;
   }
@@ -129,7 +142,7 @@ function reportUnusableCard(
 function resolveExactMatch(
   sections: readonly unknown[],
   onIntegrityEvent?: OnIntegrityEvent,
-): SearchItem | undefined {
+): ExactMatch | undefined {
   for (const section of sections) {
     const candidate = getPath(section, EXACT_MATCH_MAPPINGS.card);
     if (!isExactMatchCard(candidate)) {
@@ -160,6 +173,18 @@ function resolveExactMatch(
   );
 }
 
+function extractCardDescription(
+  card: unknown,
+  onIntegrityEvent?: OnIntegrityEvent,
+): CardDescription {
+  const description = parseOptionalSection(
+    SEARCH_CONTEXT,
+    () => extract(card, exactMatchDescriptionSpecs, SEARCH_CONTEXT),
+    onIntegrityEvent,
+  );
+  return description ?? UNREADABLE_DESCRIPTION;
+}
+
 function prependExactMatch(
   sections: readonly unknown[],
   apps: SearchItem[],
@@ -169,10 +194,11 @@ function prependExactMatch(
   if (exactMatch === undefined) {
     return apps;
   }
-  if (apps.some((item) => item.appId === exactMatch.appId)) {
+  if (apps.some((item) => item.appId === exactMatch.item.appId)) {
     return apps;
   }
-  return [exactMatch, ...apps];
+  const description = extractCardDescription(exactMatch.card, onIntegrityEvent);
+  return [{ ...exactMatch.item, ...description }, ...apps];
 }
 
 function firstPage(root: unknown, onIntegrityEvent?: OnIntegrityEvent): FirstPage {

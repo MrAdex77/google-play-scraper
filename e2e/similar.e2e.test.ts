@@ -11,7 +11,12 @@ import {
 import { PAGINATION_MAPPINGS } from '../src/features/similar/specs.ts';
 import { NotFoundError, type AppItem, type DegradationEvent } from '../src/index.ts';
 import { findServed, firstServed, MISSING_APP, OWNED_APP } from './anchors.ts';
-import { expectAppItemsContract, splitAtFirstPage, type PageShapes } from './contracts.ts';
+import {
+  expectAppItemsContract,
+  expectSummarySourceOnEachPageShape,
+  splitAtFirstPage,
+  type PageShapes,
+} from './contracts.ts';
 import { expectFieldFilledOnEachPageShape } from './fieldPresence.ts';
 import {
   expectDeveloperIdAgreesWithApp,
@@ -120,6 +125,7 @@ liveDescribe('similar live contract', () => {
     const { anchor, label, ...shapes } = await flagshipContinuedCluster();
 
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
+    expectSummarySourceOnEachPageShape(label, shapes);
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
     await annotate(`${anchor.query.appId} anchored the flagship continuation`, 'notice');
   });

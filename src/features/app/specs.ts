@@ -9,8 +9,8 @@ import { appSchema } from './schema.ts';
 import {
   buildHistogram,
   categoriesFromDetail,
-  descriptionHtmlLocalized,
   extractScreenshots,
+  LOCALIZED_DESCRIPTION,
   normalizeAndroidVersion,
   priceText,
 } from './transforms.ts';
@@ -93,13 +93,13 @@ export const appSpecs = {
     paths: [[1, 2]],
     missing: REQUIRED,
     schema: shape.description,
-    transform: (value) => plainText(descriptionHtmlLocalized(value)),
+    transform: LOCALIZED_DESCRIPTION.text,
   },
   descriptionHTML: {
     paths: [[1, 2]],
     missing: REQUIRED,
     schema: shape.descriptionHTML,
-    transform: descriptionHtmlLocalized,
+    transform: LOCALIZED_DESCRIPTION.html,
   },
   summary: { ...SUMMARY_CELL, schema: shape.summary, transform: plainText },
   summaryHTML: { ...SUMMARY_CELL, schema: shape.summaryHTML, transform: htmlText },

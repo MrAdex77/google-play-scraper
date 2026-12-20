@@ -37,6 +37,7 @@ liveDescribe('list live contract', () => {
       'score',
       'scoreText',
       'summary',
+      'description',
       'currency',
     ]);
   });

@@ -56,6 +56,25 @@ describe('cluster item extraction', () => {
     expect(result.summaryHTML).toBe('Hunt &amp; <b>Explore</b><br>It&#39;s &quot;fun&quot;');
   });
 
+  it('marks the summary as the short description and reads no description', () => {
+    const result = extract(buildClusterItem(undefined), clusterItemSpecs, 'cluster-test');
+
+    expect(result.summary).toBe('A cluster summary');
+    expect(result.summarySource).toBe('shortDescription');
+    expect(result.description).toBeUndefined();
+    expect(result.descriptionHTML).toBeUndefined();
+  });
+
+  it('names no summary source when the summary cell is missing', () => {
+    const item = buildClusterItem(undefined);
+    item[4] = [[['Cluster Dev']]];
+
+    const result = extract(item, clusterItemSpecs, 'cluster-test');
+
+    expect(result.summary).toBeUndefined();
+    expect(result.summarySource).toBeUndefined();
+  });
+
   it('rejects a summary that is not a string', () => {
     const item = buildClusterItem(undefined);
     item[4] = [[['Cluster Dev']], [null, [null, [null, 7]]]];

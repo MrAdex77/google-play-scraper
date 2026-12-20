@@ -13,6 +13,9 @@
 | cluster item | `free`                      | default `true`                                | established test | missing price cell yields `free: true`, zero micros yield `free: true`                    |
 | cluster item | `summary`                   | optional                                      | pinned reference | absent optional item metadata remains undefined                                           |
 | cluster item | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| cluster item | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| cluster item | `description`               | absent by layout                              | recorded fixture | continuation items carry no description cell, the spec has no path                        |
+| cluster item | `descriptionHTML`           | absent by layout                              | recorded fixture | continuation items carry no description cell, the spec has no path                        |
 | cluster item | `scoreText`                 | optional                                      | pinned reference | absent optional item metadata remains undefined                                           |
 | cluster item | `score`                     | optional                                      | pinned reference | absent optional item metadata remains undefined                                           |
 | app          | `title`                     | required                                      | recorded fixture | present in all app fixtures                                                               |
@@ -83,6 +86,9 @@
 | search       | `free`                      | default `false`                               | live probe       | an offerless preregistration row yields `free: false`, card falls back to its detail node |
 | search       | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | search       | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| search       | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| search       | `description`               | optional                                      | recorded fixture | rows read the `summary` cell, card reads its node like `app()`, continuation has none     |
+| search       | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | search       | `scoreText`                 | optional                                      | pinned reference | unrated results may omit score metadata                                                   |
 | search       | `score`                     | optional                                      | pinned reference | unrated results may omit score metadata                                                   |
 | list         | `title`                     | required                                      | recorded fixture | list fixture populates every item title                                                   |
@@ -95,6 +101,9 @@
 | list         | `free`                      | default `false`                               | established test | priceless row yields `free: false`                                                        |
 | list         | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | list         | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| list         | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| list         | `description`               | optional                                      | established test | rows read the `summary` cell, so it is present exactly when `summary` is                  |
+| list         | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | list         | `scoreText`                 | optional                                      | pinned reference | unrated rows may omit score metadata                                                      |
 | list         | `score`                     | optional                                      | pinned reference | unrated rows may omit score metadata                                                      |
 | developer    | `title`                     | required                                      | recorded fixture | both developer layouts populate item titles                                               |
@@ -108,6 +117,9 @@
 | developer    | `free`                      | default `false`                               | established test | priceless name-layout row yields `free: false`                                            |
 | developer    | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | developer    | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| developer    | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| developer    | `description`               | optional                                      | established test | first page rows read the `summary` cell, continuation items have a `summary` but none     |
+| developer    | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | developer    | `scoreText`                 | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | developer    | `score`                     | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | similar      | `title`                     | required                                      | recorded fixture | similar fixture populates item titles                                                     |
@@ -121,6 +133,9 @@
 | similar      | `free`                      | default `false`                               | established test | priceless similar row yields `free: false`                                                |
 | similar      | `summary`                   | optional                                      | pinned reference | absent optional summary remains undefined                                                 |
 | similar      | `summaryHTML`               | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| similar      | `summarySource`             | optional                                      | established test | present exactly when `summary` is, read from the same cell                                |
+| similar      | `description`               | optional                                      | established test | first page rows read the `summary` cell, continuation items have a `summary` but none     |
+| similar      | `descriptionHTML`           | optional                                      | established test | present exactly when `description` is, read from the same cell                            |
 | similar      | `scoreText`                 | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | similar      | `score`                     | optional                                      | pinned reference | unrated apps may omit score metadata                                                      |
 | reviews      | `id`                        | required                                      | recorded fixture | every recorded review carries an id                                                       |

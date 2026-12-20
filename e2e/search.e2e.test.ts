@@ -3,12 +3,13 @@ import { app } from '../src/features/app/app.ts';
 import { createSearch, narrowSearch } from '../src/features/search/search.ts';
 import { filterByPrice } from '../src/features/search/specs.ts';
 import type { DegradationEvent, IntegrityEvent, SearchResult } from '../src/index.ts';
-import { OWNED_APP } from './anchors.ts';
+import { OWNED_APP, unlessDelisted } from './anchors.ts';
 import {
   expectAppItemsContract,
   expectListingAgreement,
   expectListingContract,
   expectServed,
+  expectSummarySourceOnEachPageShape,
   splitAtFirstPage,
   type PageShapes,
 } from './contracts.ts';
@@ -42,6 +43,31 @@ const EXACT_MATCH_CARD_CANDIDATES = [
   'com.duolingo',
   'com.pandaexpress.app',
 ];
+
+async function expectCardTextAgreesWithApp(card: SearchResult): Promise<void> {
+  const label = `exact match card ${card.appId}`;
+  const listing = await unlessDelisted(() => liveClient.app({ appId: card.appId }));
+  if (listing === undefined) {
+    return;
+  }
+
+  expect(card.summarySource, `${label}: the card summary is the short description`).toBe(
+    'shortDescription',
+  );
+  expect(card.summary, `${label}: the card summary must equal app().summary`).toBe(listing.summary);
+  expect(card.description, `${label}: the card description must equal app().description`).toBe(
+    listing.description,
+  );
+}
+
+async function rowsBelowProvenCard(firstPage: SearchResult[]): Promise<SearchResult[]> {
+  const [first, ...rows] = firstPage;
+  if (first?.summarySource !== 'shortDescription') {
+    return firstPage;
+  }
+  await expectCardTextAgreesWithApp(first);
+  return rows;
+}
 
 interface ContinuedSearch extends PageShapes<SearchResult> {
   anchor: SearchContinuationAnchor;
@@ -157,6 +183,7 @@ liveDescribe('search live contract', () => {
       'score',
       'scoreText',
       'summary',
+      'description',
       'currency',
     ]);
     expect(events).toEqual([]);
@@ -178,12 +205,13 @@ liveDescribe('search live contract', () => {
       const first = results[0];
       if (first?.appId === appId && first.developerId !== undefined) {
         surfaced.push(appId);
+        await expectCardTextAgreesWithApp(first);
       }
     }
 
     expect(
       events.map((event) => event.reason),
-      'exact match card drift: section-anchor-fallback means re-pin EXACT_MATCH_MAPPINGS.card in src/features/search/specs.ts, optional-section-parse means a required card field moved',
+      'exact match card drift: section-anchor-fallback means re-pin EXACT_MATCH_MAPPINGS.card in src/features/search/specs.ts, optional-section-parse means a card field or its description moved',
     ).toEqual([]);
     expectServed(
       surfaced,
@@ -199,6 +227,10 @@ liveDescribe('search live contract', () => {
 
     expect(shapes.continuation.map((item) => item.appId)).toEqual(expect.arrayContaining(added));
     expectFieldFilledOnEachPageShape(label, shapes, ['score', 'scoreText', 'summary']);
+    expectSummarySourceOnEachPageShape(label, {
+      ...shapes,
+      firstPage: await rowsBelowProvenCard(shapes.firstPage),
+    });
     await expectDeveloperIdAgreesWithApp(shapes.continuation, `${label} continuation`);
     await annotate(`"${query.term}" anchored the continuation`, 'notice');
   });

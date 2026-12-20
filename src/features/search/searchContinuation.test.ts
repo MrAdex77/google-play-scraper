@@ -13,6 +13,7 @@ import { searchResultSchema, type SearchResult } from './schema.ts';
 import { CLUSTER_MAPPINGS } from './specs.ts';
 import { clusterDeveloperLinks } from '../../../test/helpers/clusterDeveloperLinks.ts';
 import { clusterBatchResponse } from '../../../test/helpers/clusterResponse.ts';
+import { expectDescriptionRows, expectShortSummaries } from '../../../test/helpers/itemText.ts';
 
 const readFixture = (name: string): string =>
   readFileSync(
@@ -110,6 +111,25 @@ describe('search over a recorded continuation', () => {
     for (const item of results.slice(firstIds.length)) {
       expect(() => searchResultSchema.parse(item)).not.toThrow();
     }
+  });
+
+  it('tells the card, the rows and the continuation items apart by summary source', async () => {
+    const firstIds = await firstPageIds();
+    const { fetchImpl } = recordedFetch([
+      firstPageHtml,
+      continuationText,
+      clusterBatchResponse([], null),
+    ]);
+
+    const results = await search({ term: QUERY.term, num: 250, requestOptions: { fetchImpl } });
+
+    const [card, ...rest] = results;
+    expect(card?.appId).toBe('com.imageline.FLM');
+    expect(card?.summarySource).toBe('shortDescription');
+    expect(card?.summary).toBe('Produce, write, make beats, and mix on the go.');
+    expect(card?.description?.length).toBeGreaterThan(card?.summary?.length ?? 0);
+    expectDescriptionRows(rest.slice(0, firstIds.length - 1), 'fl studio rows');
+    expectShortSummaries(results.slice(firstIds.length), 'fl studio continuation');
   });
 
   it('requests the continuation page with the token the first page served', async () => {
