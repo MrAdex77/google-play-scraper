@@ -126,10 +126,11 @@ export const exactMatchSpecs = {
     transform: isFreeMicros,
   },
   ...summarySpecs([16, 2, 73, 0, 1], 'shortDescription'),
-  ...descriptionSpecs([[16, 2]], LOCALIZED_DESCRIPTION),
   scoreText: { paths: [[16, 2, 51, 0, 0]], missing: OPTIONAL, schema: shape.scoreText },
   score: { paths: [[16, 2, 51, 0, 1]], missing: OPTIONAL, schema: shape.score },
 } satisfies SpecMap;
+
+export const exactMatchDescriptionSpecs = descriptionSpecs([[16, 2]], LOCALIZED_DESCRIPTION);
 
 export function priceGoogleValue(value: PriceFilter): number {
   switch (value) {

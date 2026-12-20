@@ -866,7 +866,7 @@ describe('search exact match resolution', () => {
     expect(events).toEqual([]);
   });
 
-  it('drops a card whose description cell is malformed and reports it', async () => {
+  it('keeps a card whose description cell is malformed and reports it', async () => {
     const detail = exactMatchDetail('x');
     detail[72] = [[null, 42]];
     const card = exactMatchCard('x', detail, primaryOfferNode('x'));
@@ -875,7 +875,10 @@ describe('search exact match resolution', () => {
 
     const results = await searchOn(html, events);
 
-    expect(results.map((item) => item.appId)).toEqual(['a']);
+    expect(results.map((item) => item.appId)).toEqual(['x', 'a']);
+    expect(results[0]?.summarySource).toBe('shortDescription');
+    expect(results[0]?.description).toBeUndefined();
+    expect(results[0]?.descriptionHTML).toBeUndefined();
     expect(events).toHaveLength(1);
     expect(events[0]?.reason).toBe('optional-section-parse');
     expect(events[0]?.error.message).toContain('description');
