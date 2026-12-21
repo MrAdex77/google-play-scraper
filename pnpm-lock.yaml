@@ -14,7 +14,7 @@ importers:
     dependencies:
       lru-cache:
         specifier: ^11.5.2
-        version: 11.5.4
+        version: 11.6.0
       zod:
         specifier: ^4.4.3
         version: 4.6.7
@@ -1673,6 +1673,10 @@ packages:
 
   lru-cache@11.5.4:
     resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
+    engines: {node: 20 || >=22}
+
+  lru-cache@11.6.0:
+    resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
     engines: {node: 20 || >=22}
 
   lunr@2.3.9:
@@ -3654,6 +3658,8 @@ snapshots:
       p-locate: 5.0.0
 
   lru-cache@11.5.4: {}
+
+  lru-cache@11.6.0: {}
 
   lunr@2.3.9: {}
 
