@@ -119,12 +119,12 @@
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
     "lint-staged": "^17.3.0",
-    "miniflare": "^4.20260730.0",
+    "miniflare": "^5.20261217.1",
     "prettier": "^3.9.6",
     "publint": "^0.3.22",
     "tsdown": "^0.23.0",
     "typedoc": "^0.28.20",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "typescript-eslint": "^8.65.0",
     "vitest": "^5.0.3"
   }
